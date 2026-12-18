@@ -1,0 +1,274 @@
+'use strict';
+
+const { describe, it, before, after } = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+
+const { computeViewport, latLngToMercator, mercatorToLatLng, latLngToPixel } = require('../src/geo');
+const { encode2BitGrayscalePng, quantize2Bit } = require('../src/png2bit');
+const { projectAndFilterSightings, generateSampleSightings } = require('../src/ebird');
+const { renderDisplayPng } = require('../src/displayRenderer');
+const { computeSmartRefreshRateSec } = require('../src/renderPipeline');
+const { Store } = require('../src/store');
+const { createApp } = require('../src/server');
+
+describe('geo math', () => {
+  it('round-trips lat/lng <-> Web Mercator accurately', () => {
+    const lat = 36.9803;
+    const lng = -122.018;
+    const m = latLngToMercator(lat, lng);
+    const back = mercatorToLatLng(m.x, m.y);
+    assert.ok(Math.abs(back.lat - lat) < 1e-6);
+    assert.ok(Math.abs(back.lng - lng) < 1e-6);
+  });
+
+  it('computes 800x480 viewport centered on target coordinate', () => {
+    const vp = computeViewport({ lat: 36.9803, lng: -122.018, zoom: 12.87 });
+    const centerPx = latLngToPixel(36.9803, -122.018, vp);
+    assert.equal(centerPx.x, 400);
+    assert.equal(centerPx.y, 240);
+    assert.equal(centerPx.isVisible, true);
+    assert.ok(vp.groundWidthKm > 10 && vp.groundWidthKm < 16);
+  });
+});
+
+describe('2-bit grayscale PNG encoder', () => {
+  it('quantizes into exact 4 shades without dithering', () => {
+    assert.equal(quantize2Bit(0), 0);
+    assert.equal(quantize2Bit(85), 1);
+    assert.equal(quantize2Bit(170), 2);
+    assert.equal(quantize2Bit(255), 3);
+  });
+
+  it('produces valid 2-bit Grayscale PNG headers under 90 KB', () => {
+    const w = 800;
+    const h = 480;
+    const rgba = new Uint8ClampedArray(w * h * 4);
+    for (let i = 0; i < rgba.length; i += 4) {
+      const shade = ((i / 4) % 4) * 85;
+      rgba[i] = shade;
+      rgba[i + 1] = shade;
+      rgba[i + 2] = shade;
+      rgba[i + 3] = 255;
+    }
+    const png = encode2BitGrayscalePng(rgba, w, h);
+    // PNG magic signature
+    assert.deepEqual([...png.subarray(0, 8)], [137, 80, 78, 71, 13, 10, 26, 10]);
+    // IHDR chunk width, height, bitDepth=2, colorType=0
+    assert.equal(png.readUInt32BE(16), 800);
+    assert.equal(png.readUInt32BE(20), 480);
+    assert.equal(png[24], 2);
+    assert.equal(png[25], 0);
+    assert.ok(png.length < 90000);
+  });
+});
+
+describe('eBird filtering & display compositor', () => {
+  it('filters invalid, out-of-bounds, and duplicate sightings', () => {
+    const vp = computeViewport({ lat: 36.9803, lng: -122.018, zoom: 12.87 });
+    const raw = [
+      { comName: 'Tropical Kingbird', lat: 36.975, lng: -122.02, obsValid: true, locationPrivate: true },
+      { comName: 'Tropical Kingbird', lat: 36.975, lng: -122.02, obsValid: true, locationPrivate: true }, // dup
+      { comName: 'Invalid Bird', lat: 36.975, lng: -122.01, obsValid: false, locationPrivate: true },
+      { comName: 'Far Away Bird', lat: 40.7128, lng: -74.006, obsValid: true, locationPrivate: false },
+    ];
+    const filtered = projectAndFilterSightings(raw, vp, 40);
+    assert.equal(filtered.length, 1);
+    assert.equal(filtered[0].comName, 'Tropical Kingbird');
+  });
+
+  it('strips only matching hotspot species from nearby non-hotspots and removes non-hotspot only when no unique birds remain', () => {
+    const vpZoomedOut = computeViewport({ lat: 36.9803, lng: -122.018, zoom: 12.87 });
+    const vpZoomedIn = computeViewport({ lat: 36.975, lng: -122.02, zoom: 15.0 });
+    const raw = [
+      // Private spot A (~220m east of hotspot): has Tropical Kingbird (at hotspot) + Palm Warbler (unique!)
+      { comName: 'Tropical Kingbird', lat: 36.975, lng: -122.0175, obsValid: true, locationPrivate: true, locId: 'L_PRIV_MIXED' },
+      { comName: 'Palm Warbler', lat: 36.975, lng: -122.0175, obsValid: true, locationPrivate: true, locId: 'L_PRIV_MIXED' },
+      // Private spot B (~150m west of hotspot): ONLY has Tropical Kingbird (covered by hotspot -> entire pin removed)
+      { comName: 'Tropical Kingbird', lat: 36.975, lng: -122.0218, obsValid: true, locationPrivate: true, locId: 'L_PRIV_ONLY_DUP' },
+      // Official hotspot: has Tropical Kingbird
+      { comName: 'Tropical Kingbird', lat: 36.975, lng: -122.020, obsValid: true, locationPrivate: false, locId: 'L_HOT' },
+      // Same species far away across town -> must be preserved!
+      { comName: 'Tropical Kingbird', lat: 36.975, lng: -121.970, obsValid: true, locationPrivate: true, locId: 'L_FAR' },
+    ];
+
+    const outZoomedOut = projectAndFilterSightings(raw, vpZoomedOut, 40);
+    // Expected: L_HOT (Kingbird), L_PRIV_MIXED (Palm Warbler ONLY), L_FAR (Kingbird). L_PRIV_ONLY_DUP removed!
+    assert.equal(outZoomedOut.length, 3);
+    assert.ok(outZoomedOut.some((s) => s.locId === 'L_HOT' && s.comName === 'Tropical Kingbird'));
+    assert.ok(outZoomedOut.some((s) => s.locId === 'L_PRIV_MIXED' && s.comName === 'Palm Warbler'));
+    assert.ok(!outZoomedOut.some((s) => s.locId === 'L_PRIV_MIXED' && s.comName === 'Tropical Kingbird'));
+    assert.ok(!outZoomedOut.some((s) => s.locId === 'L_PRIV_ONLY_DUP'));
+    assert.ok(outZoomedOut.some((s) => s.locId === 'L_FAR' && s.comName === 'Tropical Kingbird'));
+
+    // Zoomed way in (z15), 220m is >24px so L_PRIV_MIXED keeps BOTH birds!
+    const outZoomedIn = projectAndFilterSightings(raw, vpZoomedIn, 40);
+    assert.ok(outZoomedIn.some((s) => s.locId === 'L_PRIV_MIXED' && s.comName === 'Tropical Kingbird'));
+    assert.ok(outZoomedIn.some((s) => s.locId === 'L_PRIV_MIXED' && s.comName === 'Palm Warbler'));
+  });
+
+  it('picks one dot when two same-species pins physically overlap (<=12px), keeping unique species', () => {
+    const vp = computeViewport({ lat: 36.9803, lng: -122.018, zoom: 11.5 });
+    const raw = [
+      // Two overlapping non-hotspots (~5px apart at z11.5) both with Orchard Oriole; second also has unique Royal Tern
+      { comName: 'Orchard Oriole', lat: 37.00, lng: -122.15, obsValid: true, locationPrivate: true, locId: 'P1' },
+      { comName: 'Orchard Oriole', lat: 37.00, lng: -122.148, obsValid: true, locationPrivate: true, locId: 'P2' },
+      { comName: 'Royal Tern', lat: 37.00, lng: -122.148, obsValid: true, locationPrivate: true, locId: 'P2' },
+      // Two overlapping hotspots (~6px apart at z11.5) both with ONLY Black Skimmer -> collapses to 1 dot!
+      { comName: 'Black Skimmer', lat: 36.96, lng: -121.98, obsValid: true, locationPrivate: false, locId: 'H1' },
+      { comName: 'Black Skimmer', lat: 36.961, lng: -121.977, obsValid: true, locationPrivate: false, locId: 'H2' },
+    ];
+    const out = projectAndFilterSightings(raw, vp, 40);
+    const orioles = out.filter((s) => s.comName === 'Orchard Oriole');
+    const terns = out.filter((s) => s.comName === 'Royal Tern');
+    const skimmers = out.filter((s) => s.comName === 'Black Skimmer');
+    assert.equal(orioles.length, 1);
+    assert.equal(terns.length, 1);
+    assert.equal(skimmers.length, 1);
+  });
+
+  it('composites title, markers, labels, and legend into a valid 2-bit PNG', () => {
+    const vp = computeViewport({ lat: 36.9803, lng: -122.018, zoom: 12.87 });
+    const baseMapRgba = new Uint8ClampedArray(800 * 480 * 4).fill(255);
+    const sightings = generateSampleSightings(vp);
+    const out = renderDisplayPng({
+      baseMapRgba,
+      viewport: vp,
+      sightings,
+      config: { titleCity: 'Santa Cruz', titleSubtitle: 'Rare Bird Sightings', timezone: 'America/Los_Angeles' },
+      meta: { source: 'sample', back: 7 },
+    });
+    assert.equal(out.width, 800);
+    assert.equal(out.height, 480);
+    assert.equal(out.pngBuffer[24], 2); // 2-bit
+    assert.equal(out.pngBuffer[25], 0); // grayscale
+    assert.ok(out.byteLength < 90000);
+    assert.equal(out.speciesCount, 8);
+    assert.equal(out.sightingCount, 9);
+    assert.equal(out.keyPositionUsed, 'top-right');
+  });
+
+  it('auto-moves species key corner when a bird sighting lies under top-right', () => {
+    const vp = computeViewport({ lat: 36.9803, lng: -122.018, zoom: 11.5 });
+    const baseMapRgba = new Uint8ClampedArray(800 * 480 * 4).fill(255);
+    const sightings = [
+      { comName: "Costa's Hummingbird", x: 700, y: 40, isHotspot: false },
+    ];
+    const autoOut = renderDisplayPng({
+      baseMapRgba,
+      viewport: vp,
+      sightings,
+      config: { titleCity: 'Santa Cruz', titleSubtitle: 'Rare Bird Sightings', keyPosition: 'auto' },
+      meta: { source: 'live', back: 7 },
+    });
+    assert.equal(autoOut.keyPositionUsed, 'bottom-left');
+
+    const pinnedOut = renderDisplayPng({
+      baseMapRgba,
+      viewport: vp,
+      sightings,
+      config: { titleCity: 'Santa Cruz', titleSubtitle: 'Rare Bird Sightings', keyPosition: 'bottom-right' },
+      meta: { source: 'live', back: 7 },
+    });
+    assert.equal(pinnedOut.keyPositionUsed, 'bottom-right');
+  });
+});
+
+describe('bedtime smart refresh calculation', () => {
+  it('sleeps until wake hour when polling during bedtime', () => {
+    // 23:00 UTC with bedtimeStart=22, bedtimeEnd=6 -> 7 hours = 25200 sec
+    const now = new Date('2026-12-18T23:00:00Z');
+    const sec = computeSmartRefreshRateSec(
+      { refreshRateSec: 7200, bedtimeStart: 22, bedtimeEnd: 6, timezone: 'UTC' },
+      now
+    );
+    assert.equal(sec, 7 * 3600);
+  });
+
+  it('uses normal refresh interval during daytime', () => {
+    const now = new Date('2026-12-18T14:00:00Z');
+    const sec = computeSmartRefreshRateSec(
+      { refreshRateSec: 7200, bedtimeStart: 22, bedtimeEnd: 6, timezone: 'UTC' },
+      now
+    );
+    assert.equal(sec, 7200);
+  });
+});
+
+describe('Store & Express API endpoints', () => {
+  let tmpDir;
+  let server;
+  let baseUrl;
+
+  before(async () => {
+    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'rare-birds-test-'));
+    process.env.DATA_DIR = tmpDir;
+    const store = new Store();
+    const app = createApp(store);
+    await new Promise((resolve) => {
+      server = app.listen(0, () => {
+        baseUrl = `http://127.0.0.1:${server.address().port}`;
+        resolve();
+      });
+    });
+  });
+
+  after(async () => {
+    if (server) await new Promise((r) => server.close(r));
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  });
+
+  it('serves healthcheck and seeds default Santa Cruz profile', async () => {
+    const h = await fetch(`${baseUrl}/health`).then((r) => r.json());
+    assert.equal(h.status, 'ok');
+
+    const profiles = await fetch(`${baseUrl}/api/profiles`).then((r) => r.json());
+    assert.equal(profiles.length, 1);
+    assert.equal(profiles[0].id, 'santa-cruz');
+    assert.equal(profiles[0].ebirdApiKey, undefined);
+  });
+
+  it('supports profile CRUD without leaking custom eBird API keys', async () => {
+    const created = await fetch(`${baseUrl}/api/profiles`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        name: 'Monterey Bay',
+        titleCity: 'Monterey',
+        lat: 36.6002,
+        lng: -121.8947,
+        zoom: 12.5,
+        ebirdApiKey: 'super-secret-key',
+      }),
+    }).then((r) => r.json());
+
+    assert.equal(created.id, 'monterey-bay');
+    assert.equal(created.hasCustomEbirdKey, true);
+    assert.equal(created.ebirdApiKey, undefined);
+
+    const del = await fetch(`${baseUrl}/api/profiles/monterey-bay`, { method: 'DELETE' });
+    assert.equal(del.status, 200);
+  });
+
+  it('handles TRMNL BYOS /api/setup and device profile assignment', async () => {
+    const setup = await fetch(`${baseUrl}/api/setup`, {
+      headers: {
+        ID: 'AA:BB:CC:DD:EE:FF',
+        'FW-Version': '1.6.4',
+        'Battery-Voltage': '4.12',
+        RSSI: '-58',
+      },
+    }).then((r) => r.json());
+
+    assert.equal(setup.status, 200);
+    assert.ok(setup.api_key);
+    assert.ok(setup.image_url.includes('/api/render/santa-cruz.png'));
+
+    const devices = await fetch(`${baseUrl}/api/devices`).then((r) => r.json());
+    assert.equal(devices.length, 1);
+    assert.equal(devices[0].mac, 'AA:BB:CC:DD:EE:FF');
+    assert.equal(devices[0].fwVersion, '1.6.4');
+  });
+});

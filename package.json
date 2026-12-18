@@ -1,0 +1,21 @@
+{
+  "name": "rare-birds-trmnl",
+  "version": "1.0.0",
+  "description": "Dynamic 4-shade grayscale eBird rare bird sightings map server, TRMNL OG (Cloud & BYOS) backend, and web configurator",
+  "main": "src/server.js",
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "scripts": {
+    "start": "node src/server.js",
+    "dev": "node --watch src/server.js",
+    "test": "node --test test/*.test.js"
+  },
+  "dependencies": {
+    "@mapbox/vector-tile": "^2.0.3",
+    "@napi-rs/canvas": "^0.1.78",
+    "dotenv": "^16.4.7",
+    "express": "^4.21.2",
+    "pbf": "^4.0.1"
+  }
+}

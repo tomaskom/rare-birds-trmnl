@@ -1,0 +1,415 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Rare Birds · TRMNL OG Configurator</title>
+  <link
+    rel="stylesheet"
+    href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+    integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY="
+    crossorigin=""
+  />
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-dot" aria-hidden="true"></div>
+      <div>
+        <h1>Rare Birds · TRMNL OG</h1>
+        <p class="subtitle">4-Shade E-Ink Map Generator &amp; eBird Display Server</p>
+      </div>
+    </div>
+
+    <div class="profile-bar">
+      <label class="sr-only" for="profileSelect">Active Profile</label>
+      <select id="profileSelect" title="Select display profile"></select>
+      <button id="newProfileBtn" class="btn btn-secondary" type="button">+ New</button>
+      <button id="saveProfileBtn" class="btn btn-primary" type="button">Save Profile</button>
+      <button id="deleteProfileBtn" class="btn btn-danger" type="button" title="Delete profile">Delete</button>
+    </div>
+  </header>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <main class="workspace">
+    <!-- Left column: Interactive location picker & parameters -->
+    <section class="panel controls-panel">
+      <div class="panel-section">
+        <div class="section-header">
+          <h2>1. Map Center &amp; Framing</h2>
+          <span class="hint">Drag map or search a city</span>
+        </div>
+
+        <form id="searchForm" class="search-row">
+          <input
+            id="searchInput"
+            type="text"
+            placeholder="Search city, park, monument, forest, or refuge (e.g. Pinnacles Nat'l Monument)…"
+            autocomplete="off"
+          />
+          <button class="btn btn-secondary" type="submit">Search</button>
+        </form>
+        <ul id="searchResults" class="search-results hidden"></ul>
+
+        <div id="pickerMap" class="picker-map"></div>
+        <p class="map-caption">
+          Dashed box shows the exact 800×480 TRMNL OG framing. Drag or click to recenter; use the Zoom slider below to frame.
+        </p>
+
+        <div class="grid-3">
+          <label class="field">
+            <span>Latitude</span>
+            <input id="latInput" type="number" step="0.0001" min="-82" max="82" />
+          </label>
+          <label class="field">
+            <span>Longitude</span>
+            <input id="lngInput" type="number" step="0.0001" min="-180" max="180" />
+          </label>
+          <label class="field">
+            <span>Zoom (<strong id="zoomValue">11.95</strong>)</span>
+            <input id="zoomInput" type="range" min="8.5" max="15.0" step="0.05" />
+          </label>
+        </div>
+      </div>
+
+      <div class="panel-section">
+        <div class="section-header">
+          <h2>2. Title &amp; 4-Shade Map Style</h2>
+        </div>
+
+        <div class="grid-2">
+          <label class="field">
+            <span>Profile Name</span>
+            <input id="profileNameInput" type="text" maxlength="80" placeholder="Santa Cruz" />
+          </label>
+          <label class="field">
+            <span>Map Title (City / Region)</span>
+            <input id="titleCityInput" type="text" maxlength="60" placeholder="Santa Cruz" />
+          </label>
+        </div>
+
+        <div class="grid-2">
+          <label class="field">
+            <span>Subtitle</span>
+            <input id="titleSubtitleInput" type="text" maxlength="60" placeholder="Rare Bird Sightings" />
+          </label>
+          <label class="field">
+            <span>Road Detail</span>
+            <select id="roadDetailInput">
+              <option value="minimal">Minimal (Highways &amp; Primary)</option>
+              <option value="standard">Standard (Matches ESP32 Map)</option>
+              <option value="detailed">Detailed (+ Tertiary Roads)</option>
+            </select>
+          </label>
+        </div>
+
+        <div class="grid-2">
+          <label class="field">
+            <span>City / County Parks &amp; Reserves</span>
+            <select id="styleCityParksInput">
+              <option value="hatch">Fine Hatch (/)</option>
+              <option value="hatch-wide">Wide Hatch (\)</option>
+              <option value="crosshatch">Cross-Hatch</option>
+              <option value="stipple">Dot Stipple</option>
+              <option value="solid">Solid Light Grey</option>
+              <option value="none">Hidden</option>
+            </select>
+          </label>
+          <label class="field">
+            <span>State Parks &amp; Beaches</span>
+            <select id="styleStateParksInput">
+              <option value="hatch-wide">Wide Hatch (\)</option>
+              <option value="hatch">Fine Hatch (/)</option>
+              <option value="crosshatch">Cross-Hatch</option>
+              <option value="stipple">Dot Stipple</option>
+              <option value="solid">Solid Light Grey</option>
+              <option value="none">Hidden</option>
+            </select>
+          </label>
+        </div>
+
+        <div class="grid-3">
+          <label class="field">
+            <span>National Parks / Mon.</span>
+            <select id="styleNationalParksInput">
+              <option value="crosshatch">Cross-Hatch</option>
+              <option value="hatch">Fine Hatch (/)</option>
+              <option value="hatch-wide">Wide Hatch (\)</option>
+              <option value="stipple">Dot Stipple</option>
+              <option value="solid">Solid Light Grey</option>
+              <option value="none">Hidden</option>
+            </select>
+          </label>
+          <label class="field">
+            <span>Wetlands / Marshes</span>
+            <select id="styleWetlandsInput">
+              <option value="stipple">Dot Stipple</option>
+              <option value="hatch">Fine Hatch (/)</option>
+              <option value="hatch-wide">Wide Hatch (\)</option>
+              <option value="crosshatch">Cross-Hatch</option>
+              <option value="solid">Solid Light Grey</option>
+              <option value="none">Hidden</option>
+            </select>
+          </label>
+          <label class="field">
+            <span>Water (Ocean / Lakes)</span>
+            <select id="styleWaterInput">
+              <option value="solid">Solid Light Grey</option>
+              <option value="waves">Wave Dashes</option>
+              <option value="stipple">Dot Stipple</option>
+              <option value="none">White (Outline Only)</option>
+            </select>
+          </label>
+        </div>
+
+        <div class="grid-2" style="align-items: end;">
+          <label class="field">
+            <span>Species Key Position</span>
+            <select id="keyPositionInput">
+              <option value="auto">Auto (Fewest Covered Birds)</option>
+              <option value="top-right">Top Right</option>
+              <option value="bottom-left">Bottom Left</option>
+              <option value="bottom-right">Bottom Right</option>
+            </select>
+          </label>
+          <div class="checkbox-row" style="padding-bottom: 6px;">
+            <label class="checkbox-field">
+              <input id="showWaterEdgeInput" type="checkbox" />
+              <span>Dark-grey coastline &amp; shoreline</span>
+            </label>
+          </div>
+        </div>
+      </div>
+
+      <div class="panel-section">
+        <div class="section-header">
+          <h2>3. eBird &amp; Refresh Settings</h2>
+          <span id="ebirdKeyBadge" class="badge">Checking key…</span>
+        </div>
+
+        <div class="grid-3">
+          <label class="field">
+            <span>Days Back (1–30)</span>
+            <input id="backInput" type="number" min="1" max="30" />
+          </label>
+          <label class="field">
+            <span>Search Radius km</span>
+            <input id="distKmInput" type="number" min="1" max="50" placeholder="Auto" />
+          </label>
+          <label class="field">
+            <span>Max Sightings</span>
+            <input id="maxSightingsInput" type="number" min="1" max="60" />
+          </label>
+        </div>
+
+        <div class="grid-2">
+          <label class="field">
+            <span>Timezone (IANA)</span>
+            <input id="timezoneInput" type="text" list="tzSuggestions" placeholder="America/Los_Angeles" />
+            <datalist id="tzSuggestions">
+              <option value="America/Los_Angeles"></option>
+              <option value="America/Denver"></option>
+              <option value="America/Chicago"></option>
+              <option value="America/New_York"></option>
+              <option value="America/Anchorage"></option>
+              <option value="Pacific/Honolulu"></option>
+              <option value="Europe/London"></option>
+              <option value="Europe/Paris"></option>
+              <option value="UTC"></option>
+            </datalist>
+          </label>
+          <label class="field">
+            <span>Refresh Cadence</span>
+            <select id="refreshRateInput">
+              <option value="900">Every 15 minutes</option>
+              <option value="1800">Every 30 minutes</option>
+              <option value="3600">Every 1 hour</option>
+              <option value="7200">Every 2 hours</option>
+              <option value="14400">Every 4 hours</option>
+              <option value="21600">Every 6 hours</option>
+              <option value="43200">Every 12 hours</option>
+              <option value="86400">Once a day</option>
+            </select>
+          </label>
+        </div>
+
+        <div class="grid-2">
+          <label class="field">
+            <span>BYOS Bedtime Start (0–23, optional)</span>
+            <input id="bedtimeStartInput" type="number" min="0" max="23" placeholder="e.g. 22 (10 PM)" />
+          </label>
+          <label class="field">
+            <span>BYOS Wake Hour (0–23, optional)</span>
+            <input id="bedtimeEndInput" type="number" min="0" max="23" placeholder="e.g. 6 (6 AM)" />
+          </label>
+        </div>
+
+        <div class="checkbox-row">
+          <label class="checkbox-field">
+            <input id="hotspotInput" type="checkbox" />
+            <span>eBird Hotspots only</span>
+          </label>
+        </div>
+
+        <div class="field" style="margin-top: 10px;">
+          <span>Per-Profile eBird API Key Override <small>(optional — uses server EBIRD_API_KEY if blank)</small></span>
+          <div class="inline-action">
+            <input id="ebirdApiKeyInput" type="password" placeholder="Leave blank to keep existing / use server key" autocomplete="off" />
+            <button id="clearKeyBtn" class="btn btn-secondary hidden" type="button">Clear Key</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Right column: Exact 2-bit TRMNL OG Preview + Deployment / Wi-Fi Setup -->
+    <section class="panel preview-panel">
+      <div class="panel-section">
+        <div class="section-header">
+          <h2>TRMNL OG 2-Bit E-Ink Preview (800×480)</h2>
+          <div class="preview-actions">
+            <label class="checkbox-field compact">
+              <input id="sampleToggle" type="checkbox" />
+              <span>Sample birds</span>
+            </label>
+            <button id="refreshPreviewBtn" class="btn btn-secondary btn-sm" type="button">Refresh</button>
+            <a id="downloadPngBtn" class="btn btn-secondary btn-sm" download="rare-birds-trmnl.png" href="#">Download PNG</a>
+          </div>
+        </div>
+
+        <div class="trmnl-bezel">
+          <div class="trmnl-screen">
+            <img id="previewImg" alt="TRMNL OG 800x480 2-bit grayscale map preview" width="800" height="480" />
+            <div id="previewLoading" class="preview-loading hidden">Rendering 2-bit map…</div>
+          </div>
+          <div class="trmnl-brand-mark">TRMNL OG · 7.5" 4-SHADE E-PAPER</div>
+        </div>
+
+        <div class="meta-strip">
+          <div class="meta-item">
+            <span class="meta-label">PNG Size</span>
+            <strong id="metaSize">—</strong>
+          </div>
+          <div class="meta-item">
+            <span class="meta-label">Coverage</span>
+            <strong id="metaCoverage">—</strong>
+          </div>
+          <div class="meta-item">
+            <span class="meta-label">Sightings</span>
+            <strong id="metaSightings">—</strong>
+          </div>
+          <div class="meta-item">
+            <span class="meta-label">Data Source</span>
+            <strong id="metaSource">—</strong>
+          </div>
+        </div>
+        <p id="metaWarning" class="warning-banner hidden"></p>
+      </div>
+
+      <div class="panel-section">
+        <div class="section-header">
+          <h2>Put It On Your TRMNL OG</h2>
+        </div>
+
+        <div class="tabs" role="tablist">
+          <button class="tab active" data-tab="cloud" type="button">TRMNL Cloud</button>
+          <button class="tab" data-tab="byos" type="button">BYOS + Wi-Fi Setup</button>
+          <button class="tab" data-tab="stateless" type="button">Stateless URL</button>
+        </div>
+
+        <!-- Tab 1: TRMNL Cloud -->
+        <div class="tab-panel active" id="tab-cloud">
+          <p class="tab-intro">
+            Keep your TRMNL OG paired to <code>usetrmnl.com</code> (standard TRMNL Wi-Fi setup + playlists alongside your other plugins). Ensure your TRMNL OG is on firmware <strong>v1.6.0+</strong> for native 2-bit 4-shade grayscale.
+          </p>
+
+          <div class="copy-group">
+            <label>Option A (Recommended): TRMNL <strong>Redirect</strong> Plugin URL</label>
+            <div class="copy-row">
+              <input id="cloudRedirectUrl" type="text" readonly />
+              <button class="btn btn-secondary btn-sm copy-btn" data-target="cloudRedirectUrl" type="button">Copy</button>
+            </div>
+          </div>
+
+          <div class="copy-group">
+            <label>Option B: Direct 2-Bit PNG URL (TRMNL <strong>Alias</strong> Plugin)</label>
+            <div class="copy-row">
+              <input id="cloudAliasUrl" type="text" readonly />
+              <button class="btn btn-secondary btn-sm copy-btn" data-target="cloudAliasUrl" type="button">Copy</button>
+            </div>
+          </div>
+
+          <ol class="steps-list">
+            <li>Save your profile above (after deploying this app to Railway).</li>
+            <li>In <code>usetrmnl.com</code>, add the built-in <strong>Redirect</strong> plugin (or <strong>Alias</strong> plugin) to your playlist.</li>
+            <li>Paste the URL above, set your refresh interval, and save.</li>
+          </ol>
+        </div>
+
+        <!-- Tab 2: BYOS + Wi-Fi Setup -->
+        <div class="tab-panel" id="tab-byos">
+          <p class="tab-intro">
+            Run a dedicated Rare Birds TRMNL OG without a TRMNL Cloud account—with full control over refresh cadence and overnight bedtime sleep—using TRMNL's stock Wi-Fi captive portal.
+          </p>
+
+          <div class="copy-group">
+            <label>Custom Server URL (paste into TRMNL Wi-Fi Captive Portal)</label>
+            <div class="copy-row">
+              <input id="byosServerUrl" type="text" readonly />
+              <button class="btn btn-secondary btn-sm copy-btn" data-target="byosServerUrl" type="button">Copy</button>
+            </div>
+          </div>
+
+          <ol class="steps-list">
+            <li>Hold the button on the back of your TRMNL OG for ~5 seconds until it enters Wi-Fi setup mode.</li>
+            <li>Connect your phone or laptop to the <strong>TRMNL</strong> Wi-Fi hotspot.</li>
+            <li>In the captive portal, enter your home Wi-Fi SSID &amp; password, expand <strong>Custom Server</strong>, and paste the Server URL above.</li>
+            <li>Save &amp; reboot—your device will auto-register below so you can assign it any map profile.</li>
+          </ol>
+
+          <div class="devices-block">
+            <div class="devices-header">
+              <h3>Registered BYOS Devices</h3>
+              <button id="refreshDevicesBtn" class="btn btn-secondary btn-sm" type="button">Refresh</button>
+            </div>
+            <div id="devicesList" class="devices-list">
+              <p class="muted">No BYOS TRMNL devices have checked in yet.</p>
+            </div>
+          </div>
+        </div>
+
+        <!-- Tab 3: Stateless URL -->
+        <div class="tab-panel" id="tab-stateless">
+          <p class="tab-intro">
+            Encode your current map center, zoom, and options directly in the URL—no database or Railway Volume required.
+          </p>
+
+          <div class="copy-group">
+            <label>Stateless TRMNL Redirect URL</label>
+            <div class="copy-row">
+              <input id="statelessRedirectUrl" type="text" readonly />
+              <button class="btn btn-secondary btn-sm copy-btn" data-target="statelessRedirectUrl" type="button">Copy</button>
+            </div>
+          </div>
+
+          <div class="copy-group">
+            <label>Stateless Direct 2-Bit PNG URL</label>
+            <div class="copy-row">
+              <input id="statelessPngUrl" type="text" readonly />
+              <button class="btn btn-secondary btn-sm copy-btn" data-target="statelessPngUrl" type="button">Copy</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script
+    src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+    integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo="
+    crossorigin=""
+  ></script>
+  <script src="/app.js"></script>
+</body>
+</html>
