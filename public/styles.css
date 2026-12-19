@@ -126,6 +126,15 @@ body {
   background: var(--accent-hover);
 }
 
+.btn-primary.has-unsaved {
+  background: #0f5132;
+  border-color: #0f5132;
+}
+
+.btn-primary.has-unsaved:hover {
+  background: #0b3d26;
+}
+
 .btn-danger {
   color: var(--danger);
   border-color: #f0c9c6;
@@ -153,8 +162,20 @@ body {
 
 @media (max-width: 1060px) {
   .workspace {
-    grid-template-columns: 1fr;
+    display: flex;
+    flex-direction: column;
   }
+
+  .controls-panel,
+  .preview-panel {
+    display: contents;
+  }
+
+  #section-location { order: 1; }
+  #section-preview  { order: 2; }
+  #section-style    { order: 3; }
+  #section-ebird    { order: 4; }
+  #section-setup    { order: 5; }
 }
 
 .panel {

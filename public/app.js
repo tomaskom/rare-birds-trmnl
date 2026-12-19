@@ -69,13 +69,18 @@
     toast: document.getElementById('toast'),
   };
 
-  // --- Toast helper ---
+  // --- Toast & unsaved-state helpers ---
   let toastTimer = null;
   function showToast(message) {
     els.toast.textContent = message;
     els.toast.classList.add('visible');
     clearTimeout(toastTimer);
     toastTimer = setTimeout(() => els.toast.classList.remove('visible'), 2600);
+  }
+
+  function setDirty(isDirty) {
+    els.saveProfileBtn.classList.toggle('has-unsaved', isDirty);
+    els.saveProfileBtn.textContent = isDirty ? 'Save Profile •' : 'Save Profile';
   }
 
   // --- Web Mercator viewport bounds helper (mirrors src/geo.js) ---
@@ -150,6 +155,7 @@
     els.latInput.value = e.latlng.lat.toFixed(5);
     els.lngInput.value = e.latlng.lng.toFixed(5);
     updateMapOverlay(false);
+    setDirty(true);
     schedulePreview();
     updateSetupUrls();
   });
@@ -160,6 +166,7 @@
     els.latInput.value = c.lat.toFixed(5);
     els.lngInput.value = c.lng.toFixed(5);
     updateMapOverlay(false);
+    setDirty(true);
     schedulePreview();
     updateSetupUrls();
   });
@@ -228,6 +235,7 @@
     updateKeyBadge(profile);
     updateMapOverlay(true);
     updateSetupUrls();
+    setDirty(false);
   }
 
   function updateKeyBadge(profile) {
@@ -572,6 +580,7 @@
           }
           els.searchResults.classList.add('hidden');
           updateMapOverlay(true);
+          setDirty(true);
           schedulePreview(80);
           updateSetupUrls();
         });
@@ -609,9 +618,19 @@
   [els.latInput, els.lngInput, els.zoomInput].forEach((input) => {
     input.addEventListener('input', () => {
       updateMapOverlay(true);
+      setDirty(true);
       schedulePreview();
       updateSetupUrls();
     });
+  });
+
+  [
+    els.profileNameInput,
+    els.bedtimeStartInput,
+    els.bedtimeEndInput,
+    els.ebirdApiKeyInput,
+  ].forEach((input) => {
+    input.addEventListener('input', () => setDirty(true));
   });
 
   [
@@ -635,6 +654,7 @@
   ].forEach((input) => {
     const evt = input.type === 'checkbox' || input.tagName === 'SELECT' ? 'change' : 'input';
     input.addEventListener(evt, () => {
+      if (input !== els.sampleToggle) setDirty(true);
       schedulePreview();
       updateSetupUrls();
     });
