@@ -92,6 +92,29 @@ function truncateTextToWidth(ctx, text, maxWidth) {
 }
 
 /**
+ * Darken and smooth small anti-aliased black text on a white box for 2-bit e-ink:
+ * pulls core stems cleanly into pure Black (#000) while using Dark Grey (#555)
+ * and subtle Light Grey (#AAA) for smooth anti-aliased curves.
+ */
+function boostWhiteBoxTextContrast(ctx, rect) {
+  const x = Math.max(0, Math.floor(rect.x));
+  const y = Math.max(0, Math.floor(rect.y));
+  const w = Math.max(1, Math.ceil(rect.w));
+  const h = Math.max(1, Math.ceil(rect.h));
+  const img = ctx.getImageData(x, y, w, h);
+  const d = img.data;
+  for (let i = 0; i < d.length; i += 4) {
+    const lum = d[i];
+    let out = 255;
+    if (lum < 115) out = 0;
+    else if (lum < 185) out = 85;
+    else if (lum < 230) out = 170;
+    d[i] = d[i + 1] = d[i + 2] = out;
+  }
+  ctx.putImageData(img, x, y);
+}
+
+/**
  * Composite title, bird sightings, collision-avoided letter labels, species key,
  * scale bar, and status bar onto the 4-shade base map and encode as a TRMNL OG
  * native 2-bit grayscale PNG.
@@ -243,7 +266,7 @@ function renderDisplayPng({ baseMapRgba, viewport, sightings, config, meta = {} 
   const maxKeyWidth = 235;
   const maxKeyLines = Math.min(birdKey.length, 19);
 
-  ctx.font = `400 13px "${FONT_FAMILY}"`;
+  ctx.font = `400 13.5px "${FONT_FAMILY}"`;
   let keyRect = null;
   let chosenKeyCorner = 'top-right';
 
@@ -290,7 +313,7 @@ function renderDisplayPng({ baseMapRgba, viewport, sightings, config, meta = {} 
       const y = keyRect.y + keyPadY + i * keyLineHeight;
       ctx.font = `700 13px "${FONT_FAMILY}"`;
       ctx.fillText(`${row.letter}.`, keyRect.x + keyPadX, y);
-      ctx.font = `400 13px "${FONT_FAMILY}"`;
+      ctx.font = `400 13.5px "${FONT_FAMILY}"`;
       ctx.fillText(row.name, keyRect.x + keyPadX + letterColWidth, y);
     });
 
@@ -299,6 +322,8 @@ function renderDisplayPng({ baseMapRgba, viewport, sightings, config, meta = {} 
       ctx.font = `700 12px "${FONT_FAMILY}"`;
       ctx.fillText(`+ ${birdKey.length - maxKeyLines} more species`, keyRect.x + keyPadX, y + 1);
     }
+
+    boostWhiteBoxTextContrast(ctx, keyRect);
   } else {
     const emptyMsg = meta.warning
       ? meta.warning
@@ -319,6 +344,8 @@ function renderDisplayPng({ baseMapRgba, viewport, sightings, config, meta = {} 
     ctx.strokeRect(keyRect.x + 0.5, keyRect.y + 0.5, keyW - 1, keyH - 1);
     ctx.fillStyle = '#000000';
     ctx.fillText(emptyMsg, keyRect.x + keyPadX, keyRect.y + 5);
+
+    boostWhiteBoxTextContrast(ctx, keyRect);
   }
 
   // 5. Group sightings by pixel pin so multi-bird locations draw ONE dot + ONE grouped label (e.g. "A,C,D,E,F")
@@ -462,6 +489,7 @@ function renderDisplayPng({ baseMapRgba, viewport, sightings, config, meta = {} 
   ctx.fillRect(barX, barY - 4, 2, 6);
   ctx.fillRect(barX + scale.px - 2, barY - 4, 2, 6);
   ctx.fillText(scaleLabel, barX + 4, scaleY + 2);
+  boostWhiteBoxTextContrast(ctx, scaleRect);
 
   // 7. Compact Bottom-Right Status Bar
   ctx.font = `600 11px "${FONT_FAMILY}"`;
@@ -469,6 +497,7 @@ function renderDisplayPng({ baseMapRgba, viewport, sightings, config, meta = {} 
   ctx.fillRect(statusX, statusY, statusW, statusH);
   ctx.fillStyle = '#000000';
   ctx.fillText(statusText, statusX + 7, statusY + 4);
+  boostWhiteBoxTextContrast(ctx, statusRect);
 
   // 8. Encode strictly to TRMNL OG 2-bit Grayscale PNG (4 shades, no dithering)
   const finalRgba = ctx.getImageData(0, 0, width, height).data;
