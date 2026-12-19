@@ -438,9 +438,19 @@ function createApp(store = new Store()) {
 
 if (require.main === module) {
   const app = createApp();
-  app.listen(PORT, () => {
-    console.log(`Rare Birds TRMNL server listening on http://localhost:${PORT}`);
+  const server = app.listen(PORT, '0.0.0.0', () => {
+    console.log(`Rare Birds TRMNL server listening on http://0.0.0.0:${PORT}`);
   });
+
+  const shutdown = (signal) => {
+    console.log(`Received ${signal}, shutting down gracefully...`);
+    server.close(() => process.exit(0));
+    // Force exit if keep-alive sockets linger past 5s
+    setTimeout(() => process.exit(0), 5000).unref();
+  };
+
+  process.on('SIGTERM', () => shutdown('SIGTERM'));
+  process.on('SIGINT', () => shutdown('SIGINT'));
 }
 
 module.exports = { createApp };
