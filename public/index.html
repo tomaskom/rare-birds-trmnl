@@ -10,7 +10,7 @@
     integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY="
     crossorigin=""
   />
-  <link rel="stylesheet" href="/styles.css?v=4" />
+  <link rel="stylesheet" href="/styles.css?v=5" />
 </head>
 <body>
   <header class="topbar">
@@ -53,12 +53,27 @@
         </form>
         <ul id="searchResults" class="search-results hidden"></ul>
 
-        <div id="pickerMap" class="picker-map"></div>
+        <div id="pickerMapWrap" class="picker-map-wrap">
+          <div id="pickerMap" class="picker-map"></div>
+          <div id="windowSelector" class="window-selector" title="Drag to move TRMNL frame; drag corners to zoom">
+            <div class="window-crosshair" aria-hidden="true"></div>
+            <div class="window-badge" aria-hidden="true">800×480</div>
+            <div class="window-handle handle-nw" data-corner="nw" title="Drag corner to resize zoom"></div>
+            <div class="window-handle handle-ne" data-corner="ne" title="Drag corner to resize zoom"></div>
+            <div class="window-handle handle-sw" data-corner="sw" title="Drag corner to resize zoom"></div>
+            <div class="window-handle handle-se" data-corner="se" title="Drag corner to resize zoom"></div>
+          </div>
+          <div class="picker-toolbar" aria-label="Reference map view controls">
+            <button id="mapViewZoomInBtn" class="map-tool-btn" type="button" title="Zoom reference map in">+</button>
+            <button id="mapViewZoomOutBtn" class="map-tool-btn" type="button" title="Zoom reference map out">−</button>
+            <button id="mapViewFitBtn" class="map-tool-btn map-tool-fit" type="button" title="Center reference map on 800×480 window">Fit</button>
+          </div>
+        </div>
         <p class="map-caption">
-          Dashed box shows the exact 800×480 TRMNL OG framing. Drag or click to recenter; use the Zoom slider below to frame.
+          Grab inside the dashed box to slide the 800×480 frame, drag any corner to resize zoom, or drag outside to pan the map (click to recenter).
         </p>
 
-        <div class="grid-3">
+        <div class="grid-2">
           <label class="field">
             <span>Latitude</span>
             <input id="latInput" type="number" step="0.0001" min="-82" max="82" />
@@ -67,10 +82,16 @@
             <span>Longitude</span>
             <input id="lngInput" type="number" step="0.0001" min="-180" max="180" />
           </label>
-          <label class="field">
-            <span>Zoom (<strong id="zoomValue">11.95</strong>)</span>
-            <input id="zoomInput" type="range" min="8.5" max="15.0" step="0.05" />
-          </label>
+        </div>
+
+        <div class="field zoom-field">
+          <span>Zoom (<strong id="zoomValue">11.95</strong>) <small>— use −/+ for 0.05 steps (Shift for 0.01) or type exact zoom</small></span>
+          <div class="zoom-controls">
+            <button id="zoomOutBtn" class="btn btn-secondary btn-sm zoom-step-btn" type="button" title="Zoom out 0.05 (Shift: 0.01)">−</button>
+            <input id="zoomInput" type="range" min="8.0" max="15.5" step="0.01" aria-label="Zoom slider" />
+            <button id="zoomInBtn" class="btn btn-secondary btn-sm zoom-step-btn" type="button" title="Zoom in 0.05 (Shift: 0.01)">+</button>
+            <input id="zoomNumberInput" class="zoom-number" type="number" min="7" max="16" step="0.05" aria-label="Exact zoom" />
+          </div>
         </div>
       </div>
 

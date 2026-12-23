@@ -26,7 +26,15 @@
     latInput: document.getElementById('latInput'),
     lngInput: document.getElementById('lngInput'),
     zoomInput: document.getElementById('zoomInput'),
+    zoomNumberInput: document.getElementById('zoomNumberInput'),
+    zoomInBtn: document.getElementById('zoomInBtn'),
+    zoomOutBtn: document.getElementById('zoomOutBtn'),
     zoomValue: document.getElementById('zoomValue'),
+    pickerMapWrap: document.getElementById('pickerMapWrap'),
+    windowSelector: document.getElementById('windowSelector'),
+    mapViewZoomInBtn: document.getElementById('mapViewZoomInBtn'),
+    mapViewZoomOutBtn: document.getElementById('mapViewZoomOutBtn'),
+    mapViewFitBtn: document.getElementById('mapViewFitBtn'),
     profileNameInput: document.getElementById('profileNameInput'),
     titleCityInput: document.getElementById('titleCityInput'),
     titleSubtitleInput: document.getElementById('titleSubtitleInput'),
@@ -106,10 +114,11 @@
     return [sw, ne];
   }
 
-  // --- Leaflet Interactive Picker Map (pan/click only; framing zoom controlled by slider) ---
+  // --- Leaflet Interactive Picker Map (directly draggable/resizable 800x480 window) ---
   const map = L.map('pickerMap', {
     zoomControl: false,
-    zoomSnap: 0.25,
+    zoomSnap: 0,
+    zoomDelta: 0.5,
     scrollWheelZoom: false,
     doubleClickZoom: false,
     touchZoom: false,
@@ -120,60 +129,181 @@
     maxZoom: 18,
   }).addTo(map);
 
-  const centerMarker = L.circleMarker([36.99387, -122.02153], {
-    radius: 6,
-    color: '#000000',
-    fillColor: '#ffffff',
-    fillOpacity: 1,
-    weight: 2.5,
-  }).addTo(map);
+  function clampZoom(z) {
+    return Math.max(7, Math.min(16, Number(z) || 11.95));
+  }
 
-  const viewportRect = L.rectangle(computeViewportBounds(36.99387, -122.02153, 11.95), {
-    color: '#111111',
-    weight: 2,
-    dashArray: '6 5',
-    fillColor: '#111111',
-    fillOpacity: 0.06,
-  }).addTo(map);
+  function setZoomInputs(z) {
+    const clamped = clampZoom(z);
+    const fixed = clamped.toFixed(2);
+    els.zoomValue.textContent = fixed;
+    els.zoomInput.value = String(Math.max(8.0, Math.min(15.5, clamped)));
+    els.zoomNumberInput.value = fixed;
+  }
 
-  function updateMapOverlay(recenterLeaflet = false) {
+  function getCurrentZoom() {
+    const num = Number(els.zoomNumberInput.value);
+    if (Number.isFinite(num) && num >= 7 && num <= 16) return num;
+    return clampZoom(els.zoomInput.value);
+  }
+
+  function syncWindowBoxPosition() {
     const lat = Number(els.latInput.value) || 36.99387;
     const lng = Number(els.lngInput.value) || -122.02153;
-    const zoom = Number(els.zoomInput.value) || 11.95;
+    const zoom = getCurrentZoom();
     els.zoomValue.textContent = zoom.toFixed(2);
 
-    centerMarker.setLatLng([lat, lng]);
-    const bounds = computeViewportBounds(lat, lng, zoom);
-    viewportRect.setBounds(bounds);
+    const [sw, ne] = computeViewportBounds(lat, lng, zoom);
+    const nwPt = map.latLngToContainerPoint([ne[0], sw[1]]);
+    const sePt = map.latLngToContainerPoint([sw[0], ne[1]]);
+    const boxW = Math.max(18, sePt.x - nwPt.x);
+    const boxH = Math.max(12, sePt.y - nwPt.y);
 
-    if (recenterLeaflet) {
-      suppressMapSync = true;
-      map.fitBounds(bounds, { padding: [26, 26], animate: false });
-      setTimeout(() => {
-        suppressMapSync = false;
-      }, 60);
+    els.windowSelector.style.left = `${nwPt.x}px`;
+    els.windowSelector.style.top = `${nwPt.y}px`;
+    els.windowSelector.style.width = `${boxW}px`;
+    els.windowSelector.style.height = `${boxH}px`;
+  }
+
+  function fitReferenceMapToWindow(animate = false) {
+    const lat = Number(els.latInput.value) || 36.99387;
+    const lng = Number(els.lngInput.value) || -122.02153;
+    const zoom = getCurrentZoom();
+    const bounds = computeViewportBounds(lat, lng, zoom);
+    suppressMapSync = true;
+    map.fitBounds(bounds, { padding: [36, 36], animate });
+    syncWindowBoxPosition();
+    setTimeout(() => {
+      suppressMapSync = false;
+    }, 60);
+  }
+
+  function ensureWindowFitsReferenceView() {
+    const wrapW = els.pickerMapWrap.clientWidth || 420;
+    const wrapH = els.pickerMapWrap.clientHeight || 310;
+    const boxW = parseFloat(els.windowSelector.style.width) || 0;
+    const boxH = parseFloat(els.windowSelector.style.height) || 0;
+    if (boxW < wrapW * 0.22 || boxW > wrapW * 0.92 || boxH > wrapH * 0.92) {
+      fitReferenceMapToWindow(false);
     }
   }
 
+  function updateMapOverlay(recenterLeaflet = false) {
+    syncWindowBoxPosition();
+    if (recenterLeaflet) {
+      fitReferenceMapToWindow(false);
+    }
+  }
+
+  // Keep the window box locked to its geographic bounds while panning/zooming the reference map
+  map.on('move zoom viewreset resize', syncWindowBoxPosition);
+
+  // Clicking on the reference map moves the window center to that location
   map.on('click', (e) => {
-    els.latInput.value = e.latlng.lat.toFixed(5);
-    els.lngInput.value = e.latlng.lng.toFixed(5);
-    updateMapOverlay(false);
+    els.latInput.value = Math.max(-82, Math.min(82, e.latlng.lat)).toFixed(5);
+    els.lngInput.value = Math.max(-180, Math.min(180, e.latlng.lng)).toFixed(5);
+    syncWindowBoxPosition();
     setDirty(true);
     schedulePreview();
     updateSetupUrls();
   });
 
-  map.on('moveend', () => {
-    if (suppressMapSync) return;
-    const c = map.getCenter();
-    els.latInput.value = c.lat.toFixed(5);
-    els.lngInput.value = c.lng.toFixed(5);
-    updateMapOverlay(false);
-    setDirty(true);
-    schedulePreview();
-    updateSetupUrls();
+  // Direct drag-to-move and corner-drag-to-zoom on the 800x480 window selector
+  let windowDrag = null;
+
+  function toMercator(lat, lng) {
+    const cLat = Math.max(-82, Math.min(82, lat));
+    return {
+      x: lng * DEG_TO_RAD * EARTH_RADIUS,
+      y: EARTH_RADIUS * Math.log(Math.tan(Math.PI / 4 + (cLat * DEG_TO_RAD) / 2)),
+    };
+  }
+
+  els.windowSelector.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0 && e.pointerType === 'mouse') return;
+    e.stopPropagation();
+    e.preventDefault();
+
+    const handle = e.target.closest('.window-handle');
+    const startLat = Number(els.latInput.value) || 36.99387;
+    const startLng = Number(els.lngInput.value) || -122.02153;
+
+    windowDrag = {
+      mode: handle ? 'resize' : 'move',
+      pointerId: e.pointerId,
+      startClientX: e.clientX,
+      startClientY: e.clientY,
+      startLat,
+      startLng,
+      startZoom: getCurrentZoom(),
+      startCenterPt: map.latLngToContainerPoint([startLat, startLng]),
+      centerMerc: toMercator(startLat, startLng),
+      didMove: false,
+    };
+
+    els.windowSelector.classList.add('is-dragging');
+    els.windowSelector.setPointerCapture(e.pointerId);
   });
+
+  els.windowSelector.addEventListener('pointermove', (e) => {
+    if (!windowDrag || e.pointerId !== windowDrag.pointerId) return;
+    e.stopPropagation();
+
+    if (windowDrag.mode === 'move') {
+      const dx = e.clientX - windowDrag.startClientX;
+      const dy = e.clientY - windowDrag.startClientY;
+      if (Math.abs(dx) > 1 || Math.abs(dy) > 1) windowDrag.didMove = true;
+      const nextPt = L.point(windowDrag.startCenterPt.x + dx, windowDrag.startCenterPt.y + dy);
+      const nextLL = map.containerPointToLatLng(nextPt);
+      const lat = Math.max(-82, Math.min(82, nextLL.lat));
+      const lng = Math.max(-180, Math.min(180, nextLL.lng));
+      els.latInput.value = lat.toFixed(5);
+      els.lngInput.value = lng.toFixed(5);
+      syncWindowBoxPosition();
+    } else if (windowDrag.mode === 'resize') {
+      const rect = els.pickerMapWrap.getBoundingClientRect();
+      const px = e.clientX - rect.left;
+      const py = e.clientY - rect.top;
+      const cornerLL = map.containerPointToLatLng(L.point(px, py));
+      const cornerMerc = toMercator(cornerLL.lat, cornerLL.lng);
+      const halfW = Math.max(50, Math.abs(cornerMerc.x - windowDrag.centerMerc.x));
+      const halfH = Math.max(30, Math.abs(cornerMerc.y - windowDrag.centerMerc.y));
+      const mpp = Math.max((halfW * 2) / 800, (halfH * 2) / 480);
+      const z = Number(clampZoom(Math.log2(WORLD_METERS / (256 * mpp))).toFixed(2));
+      if (Math.abs(z - windowDrag.startZoom) >= 0.01) windowDrag.didMove = true;
+      setZoomInputs(z);
+      syncWindowBoxPosition();
+    }
+  });
+
+  function finishWindowDrag(e) {
+    if (!windowDrag || e.pointerId !== windowDrag.pointerId) return;
+    const { mode, didMove } = windowDrag;
+    windowDrag = null;
+    els.windowSelector.classList.remove('is-dragging');
+    if (els.windowSelector.hasPointerCapture(e.pointerId)) {
+      els.windowSelector.releasePointerCapture(e.pointerId);
+    }
+    if (!didMove) return;
+    if (mode === 'resize') {
+      ensureWindowFitsReferenceView();
+    }
+    setDirty(true);
+    schedulePreview(120);
+    updateSetupUrls();
+  }
+
+  els.windowSelector.addEventListener('pointerup', finishWindowDrag);
+  els.windowSelector.addEventListener('pointercancel', finishWindowDrag);
+
+  // Reference map view toolbar (adjusts only the picker background view, not TRMNL framing)
+  [els.mapViewZoomInBtn, els.mapViewZoomOutBtn, els.mapViewFitBtn].forEach((btn) => {
+    btn.addEventListener('pointerdown', (e) => e.stopPropagation());
+    btn.addEventListener('click', (e) => e.stopPropagation());
+  });
+  els.mapViewZoomInBtn.addEventListener('click', () => map.setZoom(map.getZoom() + 0.6));
+  els.mapViewZoomOutBtn.addEventListener('click', () => map.setZoom(map.getZoom() - 0.6));
+  els.mapViewFitBtn.addEventListener('click', () => fitReferenceMapToWindow(true));
 
   // --- Read/Write Form State ---
   function readFormState() {
@@ -187,7 +317,7 @@
       titleSubtitle: els.titleSubtitleInput.value.trim(),
       lat: Number(els.latInput.value),
       lng: Number(els.lngInput.value),
-      zoom: Number(els.zoomInput.value),
+      zoom: getCurrentZoom(),
       roadDetail: els.roadDetailInput.value,
       styleCityParks: els.styleCityParksInput.value,
       styleStateParks: els.styleStateParksInput.value,
@@ -218,7 +348,7 @@
     els.titleSubtitleInput.value = profile.titleSubtitle ?? 'Rare Bird Sightings';
     els.latInput.value = Number(profile.lat).toFixed(5);
     els.lngInput.value = Number(profile.lng).toFixed(5);
-    els.zoomInput.value = String(profile.zoom ?? 11.95);
+    setZoomInputs(profile.zoom ?? 11.95);
     els.roadDetailInput.value = profile.roadDetail || 'standard';
     els.styleCityParksInput.value = profile.styleCityParks || 'hatch';
     els.styleStateParksInput.value = profile.styleStateParks || 'hatch-wide';
@@ -622,7 +752,7 @@
           }
           const fittedZoom = computeZoomForBbox(item.bbox);
           if (fittedZoom !== null) {
-            els.zoomInput.value = String(fittedZoom);
+            setZoomInputs(fittedZoom);
           }
           els.searchResults.classList.add('hidden');
           updateMapOverlay(true);
@@ -661,13 +791,57 @@
     showToast('Click Save Profile to remove the custom key');
   });
 
-  [els.latInput, els.lngInput, els.zoomInput].forEach((input) => {
+  [els.latInput, els.lngInput].forEach((input) => {
     input.addEventListener('input', () => {
       updateMapOverlay(true);
       setDirty(true);
       schedulePreview();
       updateSetupUrls();
     });
+  });
+
+  function applyZoomChange(newZoom, refitIfNeeded = false) {
+    setZoomInputs(newZoom);
+    syncWindowBoxPosition();
+    if (refitIfNeeded) {
+      ensureWindowFitsReferenceView();
+    }
+    setDirty(true);
+    schedulePreview();
+    updateSetupUrls();
+  }
+
+  els.zoomInput.addEventListener('input', () => {
+    applyZoomChange(Number(els.zoomInput.value), false);
+  });
+
+  els.zoomInput.addEventListener('change', () => {
+    ensureWindowFitsReferenceView();
+  });
+
+  els.zoomNumberInput.addEventListener('input', () => {
+    const val = Number(els.zoomNumberInput.value);
+    if (!Number.isFinite(val) || val < 7 || val > 16) return;
+    els.zoomValue.textContent = val.toFixed(2);
+    els.zoomInput.value = String(Math.max(8.0, Math.min(15.5, val)));
+    syncWindowBoxPosition();
+    setDirty(true);
+    schedulePreview();
+    updateSetupUrls();
+  });
+
+  els.zoomNumberInput.addEventListener('change', () => {
+    applyZoomChange(Number(els.zoomNumberInput.value), true);
+  });
+
+  els.zoomOutBtn.addEventListener('click', (e) => {
+    const step = e.shiftKey ? 0.01 : 0.05;
+    applyZoomChange(Number((getCurrentZoom() - step).toFixed(2)), true);
+  });
+
+  els.zoomInBtn.addEventListener('click', (e) => {
+    const step = e.shiftKey ? 0.01 : 0.05;
+    applyZoomChange(Number((getCurrentZoom() + step).toFixed(2)), true);
   });
 
   [
