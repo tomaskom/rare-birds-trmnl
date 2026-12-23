@@ -8,9 +8,9 @@ const path = require('path');
 
 const { computeViewport, latLngToMercator, mercatorToLatLng, latLngToPixel } = require('../src/geo');
 const { encode2BitGrayscalePng, quantize2Bit } = require('../src/png2bit');
-const { projectAndFilterSightings, generateSampleSightings } = require('../src/ebird');
+const { buildEbirdRequest, projectAndFilterSightings, generateSampleSightings } = require('../src/ebird');
 const { renderDisplayPng } = require('../src/displayRenderer');
-const { computeSmartRefreshRateSec } = require('../src/renderPipeline');
+const { parseConfigFromQuery, computeSmartRefreshRateSec } = require('../src/renderPipeline');
 const { Store } = require('../src/store');
 const { createApp } = require('../src/server');
 
@@ -174,6 +174,69 @@ describe('eBird filtering & display compositor', () => {
     });
     assert.equal(pinnedOut.keyPositionUsed, 'bottom-right');
   });
+
+  it('selects /geo/recent for all-birds mode and /geo/recent/notable for notable mode', () => {
+    const vp = computeViewport({ lat: 36.9803, lng: -122.018, zoom: 12.87 });
+    const notableReq = buildEbirdRequest(vp, { sightingsMode: 'notable', back: 5, hotspot: true });
+    assert.equal(notableReq.sightingsMode, 'notable');
+    assert.ok(notableReq.url.startsWith('https://api.ebird.org/v2/data/obs/geo/recent/notable?'));
+    assert.ok(notableReq.url.includes('detail=simple'));
+    assert.ok(notableReq.url.includes('hotspot=true'));
+
+    const allReq = buildEbirdRequest(vp, { sightingsMode: 'all', back: 3, hotspot: false });
+    assert.equal(allReq.sightingsMode, 'all');
+    assert.ok(allReq.url.startsWith('https://api.ebird.org/v2/data/obs/geo/recent?'));
+    assert.ok(!allReq.url.includes('/notable'));
+    assert.ok(allReq.url.includes('cat=species'));
+    assert.ok(allReq.url.includes('sort=date'));
+
+    const sampleAll = generateSampleSightings(vp, 'all');
+    assert.equal(sampleAll.length, 9);
+    assert.ok(sampleAll.some((s) => s.comName === "Anna's Hummingbird"));
+  });
+
+  it('caps plotted map sightings to the 19 species shown in the Species Key when overflowing', () => {
+    const vp = computeViewport({ lat: 36.9803, lng: -122.018, zoom: 11.5 });
+    const baseMapRgba = new Uint8ClampedArray(800 * 480 * 4).fill(255);
+    // 25 unique species; species #20..#25 sit under top-right, while #1..#19 sit in the center
+    const sightings = Array.from({ length: 25 }, (_, i) => ({
+      comName: `Species ${i + 1}`,
+      x: i < 19 ? 200 + (i % 6) * 40 : 700,
+      y: i < 19 ? 160 + Math.floor(i / 6) * 40 : 40,
+      isHotspot: false,
+    }));
+
+    const out = renderDisplayPng({
+      baseMapRgba,
+      viewport: vp,
+      sightings,
+      config: {
+        titleCity: 'Santa Cruz',
+        titleSubtitle: 'Recent Bird Sightings',
+        sightingsMode: 'all',
+        keyPosition: 'auto',
+      },
+      meta: { source: 'live', back: 7, sightingsMode: 'all' },
+    });
+
+    assert.equal(out.speciesCount, 25);
+    assert.equal(out.displayedSpeciesCount, 19);
+    assert.equal(out.sightingCount, 25);
+    assert.equal(out.plottedSightingCount, 19);
+    // Top-right only held overflow species #20..#25, so auto-placement keeps top-right
+    assert.equal(out.keyPositionUsed, 'top-right');
+    assert.ok(out.byteLength < 90000);
+  });
+
+  it('parses sightingsMode from query params with sensible subtitle defaults', () => {
+    const allCfg = parseConfigFromQuery({ sightingsMode: 'all' }, {});
+    assert.equal(allCfg.sightingsMode, 'all');
+    assert.equal(allCfg.titleSubtitle, 'Recent Bird Sightings');
+
+    const invalidCfg = parseConfigFromQuery({ sightingsMode: 'unknown' }, {});
+    assert.equal(invalidCfg.sightingsMode, 'notable');
+    assert.equal(invalidCfg.titleSubtitle, 'Rare Bird Sightings');
+  });
 });
 
 describe('bedtime smart refresh calculation', () => {
@@ -227,6 +290,7 @@ describe('Store & Express API endpoints', () => {
     const profiles = await fetch(`${baseUrl}/api/profiles`).then((r) => r.json());
     assert.equal(profiles.length, 1);
     assert.equal(profiles[0].id, 'santa-cruz');
+    assert.equal(profiles[0].sightingsMode, 'notable');
     assert.equal(profiles[0].ebirdApiKey, undefined);
   });
 
@@ -240,13 +304,22 @@ describe('Store & Express API endpoints', () => {
         lat: 36.6002,
         lng: -121.8947,
         zoom: 12.5,
+        sightingsMode: 'all',
         ebirdApiKey: 'super-secret-key',
       }),
     }).then((r) => r.json());
 
     assert.equal(created.id, 'monterey-bay');
+    assert.equal(created.sightingsMode, 'all');
     assert.equal(created.hasCustomEbirdKey, true);
     assert.equal(created.ebirdApiKey, undefined);
+
+    const updated = await fetch(`${baseUrl}/api/profiles/monterey-bay`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ sightingsMode: 'notable' }),
+    }).then((r) => r.json());
+    assert.equal(updated.sightingsMode, 'notable');
 
     const del = await fetch(`${baseUrl}/api/profiles/monterey-bay`, { method: 'DELETE' });
     assert.equal(del.status, 200);

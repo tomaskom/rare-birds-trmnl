@@ -41,6 +41,7 @@
     backInput: document.getElementById('backInput'),
     distKmInput: document.getElementById('distKmInput'),
     maxSightingsInput: document.getElementById('maxSightingsInput'),
+    sightingsModeInput: document.getElementById('sightingsModeInput'),
     timezoneInput: document.getElementById('timezoneInput'),
     refreshRateInput: document.getElementById('refreshRateInput'),
     bedtimeStartInput: document.getElementById('bedtimeStartInput'),
@@ -194,6 +195,7 @@
       showWaterEdge: els.showWaterEdgeInput.checked,
       back: Number(els.backInput.value) || 7,
       distKm: distKm === '' ? null : Number(distKm),
+      sightingsMode: els.sightingsModeInput.value === 'all' ? 'all' : 'notable',
       hotspot: els.hotspotInput.checked,
       maxSightings: Number(els.maxSightingsInput.value) || 40,
       timezone: els.timezoneInput.value.trim() || 'America/Los_Angeles',
@@ -224,6 +226,7 @@
     els.backInput.value = String(profile.back ?? 7);
     els.distKmInput.value = profile.distKm ?? '';
     els.maxSightingsInput.value = String(profile.maxSightings ?? 40);
+    els.sightingsModeInput.value = profile.sightingsMode === 'all' ? 'all' : 'notable';
     els.timezoneInput.value = profile.timezone || 'America/Los_Angeles';
     els.refreshRateInput.value = String(profile.refreshRateSec ?? 7200);
     els.bedtimeStartInput.value = profile.bedtimeStart ?? '';
@@ -268,6 +271,7 @@
       keyPosition: s.keyPosition,
       showWaterEdge: s.showWaterEdge ? '1' : '0',
       back: String(s.back),
+      sightingsMode: s.sightingsMode,
       hotspot: s.hotspot ? '1' : '0',
       maxSightings: String(s.maxSightings),
       tz: s.timezone,
@@ -326,7 +330,11 @@
         els.metaSize.textContent = `${kb} KB ${withinLimit ? '✓' : '⚠ >90 KB'}`;
         els.metaSize.style.color = withinLimit ? '#12703a' : '#b42318';
         els.metaCoverage.textContent = `${meta.groundWidthKm}×${meta.groundHeightKm} km (r=${meta.distKm} km)`;
-        els.metaSightings.textContent = `${meta.speciesCount} species (${meta.sightingCount} pts)`;
+        if (meta.displayedSpeciesCount && meta.displayedSpeciesCount < meta.speciesCount) {
+          els.metaSightings.textContent = `${meta.displayedSpeciesCount}/${meta.speciesCount} species (${meta.plottedSightingCount} plotted)`;
+        } else {
+          els.metaSightings.textContent = `${meta.speciesCount} species (${meta.sightingCount} pts)`;
+        }
         els.metaSource.textContent = meta.source || 'live';
 
         if (meta.warning) {
@@ -631,6 +639,19 @@
     els.ebirdApiKeyInput,
   ].forEach((input) => {
     input.addEventListener('input', () => setDirty(true));
+  });
+
+  els.sightingsModeInput.addEventListener('change', () => {
+    const mode = els.sightingsModeInput.value;
+    const sub = els.titleSubtitleInput.value.trim();
+    if (mode === 'all' && sub === 'Rare Bird Sightings') {
+      els.titleSubtitleInput.value = 'Recent Bird Sightings';
+    } else if (mode === 'notable' && sub === 'Recent Bird Sightings') {
+      els.titleSubtitleInput.value = 'Rare Bird Sightings';
+    }
+    setDirty(true);
+    schedulePreview();
+    updateSetupUrls();
   });
 
   [

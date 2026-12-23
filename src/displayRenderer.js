@@ -134,8 +134,10 @@ function renderDisplayPng({ baseMapRgba, viewport, sightings, config, meta = {} 
   const obstacles = [];
 
   // 2. Title Box (top-left, matching esp32-ebird-epd's white-backed title style)
+  const sightingsMode = (meta.sightingsMode || config.sightingsMode) === 'all' ? 'all' : 'notable';
+  const defaultSubtitle = sightingsMode === 'all' ? 'Recent Bird Sightings' : 'Rare Bird Sightings';
   const titleCity = (config.titleCity || '').trim();
-  const titleSubtitle = (config.titleSubtitle ?? 'Rare Bird Sightings').trim();
+  const titleSubtitle = (config.titleSubtitle ?? defaultSubtitle).trim();
   const titlePad = 6;
   const titleX = 16;
   let titleY = 14;
@@ -184,6 +186,16 @@ function renderDisplayPng({ baseMapRgba, viewport, sightings, config, meta = {} 
     entry.count += 1;
     keyedSightings.push({ ...s, letter: entry.letter });
   }
+
+  // Only plot pins/letters for species that fit in the 19-line Species Key so
+  // every map label can be looked up on the static e-ink display.
+  const maxKeyLines = Math.min(birdKey.length, 19);
+  const displayedEntries = birdKey.slice(0, maxKeyLines);
+  const hasOverflow = birdKey.length > maxKeyLines;
+  const displayedLetters = new Set(displayedEntries.map((entry) => entry.letter));
+  const plottedSightings = hasOverflow
+    ? keyedSightings.filter((s) => displayedLetters.has(s.letter))
+    : keyedSightings;
 
   // 4. Precompute bottom scale bar & status pill rects so key placement & labels avoid them cleanly
   const scale = chooseNiceScaleKm(viewport);
@@ -242,7 +254,7 @@ function renderDisplayPng({ baseMapRgba, viewport, sightings, config, meta = {} 
     for (const corner of order) {
       const rect = candidates[corner];
       let coveredBirds = 0;
-      for (const s of keyedSightings) {
+      for (const s of plottedSightings) {
         const dotBox = { x: s.x - 4, y: s.y - 4, w: 8, h: 8 };
         if (rectsOverlap(dotBox, rect, 6)) {
           coveredBirds += 1;
@@ -264,15 +276,12 @@ function renderDisplayPng({ baseMapRgba, viewport, sightings, config, meta = {} 
   const keyPadY = 7;
   const keyLineHeight = 18;
   const maxKeyWidth = 235;
-  const maxKeyLines = Math.min(birdKey.length, 19);
 
   ctx.font = `400 13.5px "${FONT_FAMILY}"`;
   let keyRect = null;
   let chosenKeyCorner = 'top-right';
 
   if (birdKey.length > 0) {
-    const displayedEntries = birdKey.slice(0, maxKeyLines);
-    const hasOverflow = birdKey.length > maxKeyLines;
     const letterColWidth = 24;
     const maxNameWidth = maxKeyWidth - keyPadX * 2 - letterColWidth;
 
@@ -327,7 +336,9 @@ function renderDisplayPng({ baseMapRgba, viewport, sightings, config, meta = {} 
   } else {
     const emptyMsg = meta.warning
       ? meta.warning
-      : `No notable sightings (${meta.back || config.back || 7}d)`;
+      : sightingsMode === 'all'
+        ? `No recent sightings (${meta.back || config.back || 7}d)`
+        : `No notable sightings (${meta.back || config.back || 7}d)`;
     ctx.font = `600 13px "${FONT_FAMILY}"`;
     const msgW = Math.ceil(ctx.measureText(emptyMsg).width);
     const keyW = msgW + keyPadX * 2;
@@ -350,7 +361,7 @@ function renderDisplayPng({ baseMapRgba, viewport, sightings, config, meta = {} 
 
   // 5. Group sightings by pixel pin so multi-bird locations draw ONE dot + ONE grouped label (e.g. "A,C,D,E,F")
   const locationPinsMap = new Map();
-  for (const s of keyedSightings) {
+  for (const s of plottedSightings) {
     const pinKey = `${s.x},${s.y}`;
     let pin = locationPinsMap.get(pinKey);
     if (!pin) {
@@ -399,14 +410,19 @@ function renderDisplayPng({ baseMapRgba, viewport, sightings, config, meta = {} 
   for (const pin of visiblePins) {
     pin.letters.sort((a, b) => a.length - b.length || a.localeCompare(b));
 
-    // Split very long multi-bird labels (>4 species at one hotspot) into 2 compact lines
+    // Split long multi-bird labels into compact lines so dense hotspots stay legible
     const lines = [];
     if (pin.letters.length <= 4) {
       lines.push(pin.letters.join(','));
-    } else {
+    } else if (pin.letters.length <= 10) {
       const split = Math.ceil(pin.letters.length / 2);
       lines.push(pin.letters.slice(0, split).join(','));
       lines.push(pin.letters.slice(split).join(','));
+    } else {
+      const perLine = Math.ceil(pin.letters.length / 3);
+      for (let i = 0; i < pin.letters.length; i += perLine) {
+        lines.push(pin.letters.slice(i, i + perLine).join(','));
+      }
     }
 
     const labelW = Math.max(...lines.map((l) => Math.ceil(ctx.measureText(l).width)));
@@ -509,7 +525,9 @@ function renderDisplayPng({ baseMapRgba, viewport, sightings, config, meta = {} 
     height,
     byteLength: pngBuffer.length,
     speciesCount: birdKey.length,
+    displayedSpeciesCount: displayedEntries.length,
     sightingCount: keyedSightings.length,
+    plottedSightingCount: plottedSightings.length,
     birdKey,
     keyPositionUsed: chosenKeyCorner,
   };

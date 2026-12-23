@@ -3,7 +3,7 @@
 const crypto = require('crypto');
 const { computeViewport, clamp } = require('./geo');
 const { renderBaseMap } = require('./mapRenderer');
-const { fetchNotableSightings } = require('./ebird');
+const { fetchSightings } = require('./ebird');
 const { renderDisplayPng } = require('./displayRenderer');
 
 /**
@@ -18,16 +18,21 @@ function parseConfigFromQuery(query = {}, fallbackProfile = {}) {
   const lat = query.lat !== undefined ? Number(query.lat) : Number(fallbackProfile.lat ?? 36.99387);
   const lng = query.lng !== undefined ? Number(query.lng) : Number(fallbackProfile.lng ?? -122.02153);
   const zoom = query.zoom !== undefined ? Number(query.zoom) : Number(fallbackProfile.zoom ?? 11.95);
+  const sightingsMode = ['notable', 'all'].includes(query.sightingsMode)
+    ? query.sightingsMode
+    : (fallbackProfile.sightingsMode === 'all' ? 'all' : 'notable');
+  const defaultSubtitle = sightingsMode === 'all' ? 'Recent Bird Sightings' : 'Rare Bird Sightings';
 
   return {
     id: fallbackProfile.id || 'custom',
     titleCity: query.titleCity !== undefined ? String(query.titleCity) : (query.title !== undefined ? String(query.title) : (fallbackProfile.titleCity ?? 'Santa Cruz')),
-    titleSubtitle: query.titleSubtitle !== undefined ? String(query.titleSubtitle) : (query.subtitle !== undefined ? String(query.subtitle) : (fallbackProfile.titleSubtitle ?? 'Rare Bird Sightings')),
+    titleSubtitle: query.titleSubtitle !== undefined ? String(query.titleSubtitle) : (query.subtitle !== undefined ? String(query.subtitle) : (fallbackProfile.titleSubtitle ?? defaultSubtitle)),
     lat: Number.isFinite(lat) ? lat : 36.99387,
     lng: Number.isFinite(lng) ? lng : -122.02153,
     zoom: Number.isFinite(zoom) ? clamp(zoom, 7, 16) : 11.95,
     back: clamp(Number(query.back ?? fallbackProfile.back ?? 7) || 7, 1, 30),
     distKm: query.distKm !== undefined && query.distKm !== '' ? Number(query.distKm) : (fallbackProfile.distKm ?? null),
+    sightingsMode,
     hotspot: parseBool(query.hotspot, Boolean(fallbackProfile.hotspot)),
     maxSightings: clamp(Number(query.maxSightings ?? fallbackProfile.maxSightings ?? 40) || 40, 1, 60),
     roadDetail: ['minimal', 'standard', 'detailed'].includes(query.roadDetail)
@@ -121,7 +126,7 @@ async function renderForConfig(config) {
       styleWetlands: config.styleWetlands,
       styleWater: config.styleWater,
     }),
-    fetchNotableSightings(viewport, config),
+    fetchSightings(viewport, config),
   ]);
 
   const rendered = renderDisplayPng({
@@ -130,6 +135,7 @@ async function renderForConfig(config) {
     sightings: ebird.sightings,
     config,
     meta: {
+      sightingsMode: ebird.sightingsMode,
       distKm: ebird.distKm,
       back: ebird.back,
       source: ebird.source,
@@ -148,6 +154,7 @@ async function renderForConfig(config) {
     ...rendered,
     contentHash,
     viewport,
+    sightingsMode: ebird.sightingsMode,
     distKm: ebird.distKm,
     source: ebird.source,
     warning: ebird.warning,

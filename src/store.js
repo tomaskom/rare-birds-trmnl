@@ -15,6 +15,7 @@ const DEFAULT_PROFILE = {
   zoom: 11.95,
   back: 7,
   distKm: null,
+  sightingsMode: 'notable',
   hotspot: false,
   maxSightings: 40,
   roadDetail: 'standard',
@@ -113,6 +114,7 @@ function sanitizeProfileInput(input, existing = null) {
   const fillStyles = ['none', 'hatch', 'hatch-wide', 'crosshatch', 'stipple', 'solid'];
   const waterStyles = ['solid', 'waves', 'stipple', 'none'];
   const keyPositions = ['auto', 'top-right', 'bottom-left', 'bottom-right'];
+  const sightingsModes = ['notable', 'all'];
   const pickStyle = (val, list, fb) => (list.includes(val) ? val : fb);
 
   return {
@@ -125,6 +127,7 @@ function sanitizeProfileInput(input, existing = null) {
     zoom: Number(clamp(Number.isFinite(zoom) ? zoom : 12.85, 7, 16).toFixed(2)),
     back: clamp(Math.round(Number(input.back ?? base.back) || 7), 1, 30),
     distKm,
+    sightingsMode: pickStyle(input.sightingsMode, sightingsModes, base.sightingsMode || 'notable'),
     hotspot: input.hotspot !== undefined ? Boolean(input.hotspot) : Boolean(base.hotspot),
     maxSightings: clamp(Math.round(Number(input.maxSightings ?? base.maxSightings) || 40), 1, 60),
     roadDetail,
@@ -150,6 +153,7 @@ function toPublicProfile(profile) {
   const { ebirdApiKey, ...rest } = profile;
   return {
     ...rest,
+    sightingsMode: profile.sightingsMode === 'all' ? 'all' : 'notable',
     hasCustomEbirdKey: Boolean(ebirdApiKey && ebirdApiKey.trim().length > 0),
   };
 }

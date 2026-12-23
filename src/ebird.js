@@ -2,8 +2,50 @@
 
 const { latLngToPixel, mercatorToLatLng, clamp } = require('./geo');
 
-const EBIRD_BASE_URL = 'https://api.ebird.org/v2/data/obs/geo/recent/notable';
+const EBIRD_NOTABLE_URL = 'https://api.ebird.org/v2/data/obs/geo/recent/notable';
+const EBIRD_RECENT_URL = 'https://api.ebird.org/v2/data/obs/geo/recent';
 const USER_AGENT = 'rare-birds-trmnl/1.0 (+https://github.com/tomaskom/rare-birds-trmnl)';
+
+function normalizeSightingsMode(mode) {
+  return mode === 'all' ? 'all' : 'notable';
+}
+
+function buildEbirdRequest(viewport, options = {}) {
+  const sightingsMode = normalizeSightingsMode(options.sightingsMode);
+  const distKm = computeSearchDistKm(viewport, options.distKm);
+  const back = clamp(Number(options.back) || 7, 1, 30);
+  const hotspot = Boolean(options.hotspot);
+
+  const params = new URLSearchParams({
+    lat: viewport.lat.toFixed(4),
+    lng: viewport.lng.toFixed(4),
+    dist: String(distKm),
+    hotspot: hotspot ? 'true' : 'false',
+    back: String(back),
+    maxResults: '300',
+  });
+
+  if (sightingsMode === 'all') {
+    params.set('cat', 'species');
+    params.set('sort', 'date');
+    return {
+      sightingsMode,
+      distKm,
+      back,
+      hotspot,
+      url: `${EBIRD_RECENT_URL}?${params.toString()}`,
+    };
+  }
+
+  params.set('detail', 'simple');
+  return {
+    sightingsMode,
+    distKm,
+    back,
+    hotspot,
+    url: `${EBIRD_NOTABLE_URL}?${params.toString()}`,
+  };
+}
 
 const ebirdCache = new Map();
 const MAX_EBIRD_CACHE = 100;
@@ -172,18 +214,32 @@ function projectAndFilterSightings(rawObservations, viewport, maxSightings = 40,
  * Deterministic sample sightings distributed across any viewport so users can
  * preview the exact e-ink marker/legend layout before configuring an eBird key.
  */
-function generateSampleSightings(viewport) {
-  const sampleSpecies = [
-    { comName: 'Black-and-white Warbler', fx: 0.34, fy: 0.62 },
-    { comName: 'Tropical Kingbird', fx: 0.56, fy: 0.58 },
-    { comName: 'Palm Warbler', fx: 0.42, fy: 0.48 },
-    { comName: 'Summer Tanager', fx: 0.62, fy: 0.44 },
-    { comName: 'Tufted Duck', fx: 0.48, fy: 0.71 },
-    { comName: 'Clay-colored Sparrow', fx: 0.25, fy: 0.52 },
-    { comName: 'Northern Waterthrush', fx: 0.68, fy: 0.66 },
-    { comName: 'Orchard Oriole', fx: 0.38, fy: 0.36 },
-    { comName: 'Tropical Kingbird', fx: 0.52, fy: 0.65 },
-  ];
+function generateSampleSightings(viewport, sightingsMode = 'notable') {
+  const mode = normalizeSightingsMode(sightingsMode);
+  const sampleSpecies =
+    mode === 'all'
+      ? [
+          { comName: "Anna's Hummingbird", fx: 0.34, fy: 0.62 },
+          { comName: 'California Scrub-Jay', fx: 0.56, fy: 0.58 },
+          { comName: 'Acorn Woodpecker', fx: 0.42, fy: 0.48 },
+          { comName: 'Red-shouldered Hawk', fx: 0.62, fy: 0.44 },
+          { comName: 'Great Blue Heron', fx: 0.48, fy: 0.71 },
+          { comName: 'Black Phoebe', fx: 0.25, fy: 0.52 },
+          { comName: 'Chestnut-backed Chickadee', fx: 0.68, fy: 0.66 },
+          { comName: 'House Finch', fx: 0.38, fy: 0.36 },
+          { comName: 'California Scrub-Jay', fx: 0.52, fy: 0.65 },
+        ]
+      : [
+          { comName: 'Black-and-white Warbler', fx: 0.34, fy: 0.62 },
+          { comName: 'Tropical Kingbird', fx: 0.56, fy: 0.58 },
+          { comName: 'Palm Warbler', fx: 0.42, fy: 0.48 },
+          { comName: 'Summer Tanager', fx: 0.62, fy: 0.44 },
+          { comName: 'Tufted Duck', fx: 0.48, fy: 0.71 },
+          { comName: 'Clay-colored Sparrow', fx: 0.25, fy: 0.52 },
+          { comName: 'Northern Waterthrush', fx: 0.68, fy: 0.66 },
+          { comName: 'Orchard Oriole', fx: 0.38, fy: 0.36 },
+          { comName: 'Tropical Kingbird', fx: 0.52, fy: 0.65 },
+        ];
 
   return sampleSpecies.map((s, idx) => {
     const mx = viewport.xMin + (viewport.xMax - viewport.xMin) * s.fx;
@@ -205,16 +261,16 @@ function generateSampleSightings(viewport) {
   });
 }
 
-async function fetchNotableSightings(viewport, config = {}) {
+async function fetchSightings(viewport, config = {}) {
   const apiKey = (config.ebirdApiKey || process.env.EBIRD_API_KEY || '').trim();
-  const distKm = computeSearchDistKm(viewport, config.distKm);
-  const back = clamp(Number(config.back) || 7, 1, 30);
-  const hotspot = Boolean(config.hotspot);
+  const req = buildEbirdRequest(viewport, config);
+  const { sightingsMode, distKm, back, hotspot, url } = req;
   const maxSightings = clamp(Number(config.maxSightings) || 40, 1, 60);
 
   if (config.sample) {
     return {
-      sightings: generateSampleSightings(viewport),
+      sightings: generateSampleSightings(viewport, sightingsMode),
+      sightingsMode,
       distKm,
       back,
       source: 'sample',
@@ -225,6 +281,7 @@ async function fetchNotableSightings(viewport, config = {}) {
   if (!apiKey || apiKey === 'your_ebird_api_key_here') {
     return {
       sightings: [],
+      sightingsMode,
       distKm,
       back,
       source: 'unconfigured',
@@ -233,6 +290,7 @@ async function fetchNotableSightings(viewport, config = {}) {
   }
 
   const cacheKey = [
+    sightingsMode,
     viewport.lat.toFixed(4),
     viewport.lng.toFixed(4),
     distKm,
@@ -246,6 +304,7 @@ async function fetchNotableSightings(viewport, config = {}) {
   if (cached && Date.now() < cached.expiresAt) {
     return {
       sightings: projectAndFilterSightings(cached.raw, viewport, maxSightings),
+      sightingsMode,
       distKm,
       back,
       source: 'cache',
@@ -253,18 +312,6 @@ async function fetchNotableSightings(viewport, config = {}) {
       warning: null,
     };
   }
-
-  const params = new URLSearchParams({
-    lat: viewport.lat.toFixed(4),
-    lng: viewport.lng.toFixed(4),
-    detail: 'simple',
-    dist: String(distKm),
-    hotspot: hotspot ? 'true' : 'false',
-    back: String(back),
-    maxResults: '300',
-  });
-
-  const url = `${EBIRD_BASE_URL}?${params.toString()}`;
 
   try {
     const res = await fetch(url, {
@@ -297,6 +344,7 @@ async function fetchNotableSightings(viewport, config = {}) {
 
     return {
       sightings: projectAndFilterSightings(raw, viewport, maxSightings),
+      sightingsMode,
       distKm,
       back,
       source: 'live',
@@ -308,6 +356,7 @@ async function fetchNotableSightings(viewport, config = {}) {
     if (cached) {
       return {
         sightings: projectAndFilterSightings(cached.raw, viewport, maxSightings),
+        sightingsMode,
         distKm,
         back,
         source: 'stale-cache',
@@ -317,6 +366,7 @@ async function fetchNotableSightings(viewport, config = {}) {
     }
     return {
       sightings: [],
+      sightingsMode,
       distKm,
       back,
       source: 'error',
@@ -326,8 +376,11 @@ async function fetchNotableSightings(viewport, config = {}) {
 }
 
 module.exports = {
+  normalizeSightingsMode,
+  buildEbirdRequest,
   computeSearchDistKm,
   projectAndFilterSightings,
   generateSampleSightings,
-  fetchNotableSightings,
+  fetchSightings,
+  fetchNotableSightings: fetchSightings,
 };

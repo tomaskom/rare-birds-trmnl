@@ -189,6 +189,22 @@
           <span id="ebirdKeyBadge" class="badge">Checking key…</span>
         </div>
 
+        <div class="grid-2" style="align-items: end;">
+          <label class="field">
+            <span>Birds Shown</span>
+            <select id="sightingsModeInput">
+              <option value="notable">Rare / Notable only</option>
+              <option value="all">All recent birds</option>
+            </select>
+          </label>
+          <div class="checkbox-row" style="padding-bottom: 6px;">
+            <label class="checkbox-field">
+              <input id="hotspotInput" type="checkbox" />
+              <span>eBird Hotspots only</span>
+            </label>
+          </div>
+        </div>
+
         <div class="grid-3">
           <label class="field">
             <span>Days Back (1–30)</span>
@@ -243,13 +259,6 @@
           <label class="field">
             <span>BYOS Wake Hour (0–23, optional)</span>
             <input id="bedtimeEndInput" type="number" min="0" max="23" placeholder="e.g. 6 (6 AM)" />
-          </label>
-        </div>
-
-        <div class="checkbox-row">
-          <label class="checkbox-field">
-            <input id="hotspotInput" type="checkbox" />
-            <span>eBird Hotspots only</span>
           </label>
         </div>
 
