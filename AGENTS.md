@@ -20,15 +20,19 @@ Project-specific guide for coding agents working in `~/Projects/rare-birds-trmnl
    - Keep separate binary masks per entity tier (`national`, `state`, `city`, `wetland`, `ocean`, `inlandWater`, `majorRoads`, `smallRoads`) so patterns have zero tile-boundary seams and zero anti-alias bleeding.
    - Highways/primary render in `#555555` with `#AAAAAA` 2-bit AA shoulders; secondary (`1.9px`) / tertiary (`1.5px`) render in `#AAAAAA` on land and `#555555` on bridges over solid water.
    - Default Santa Cruz framing & style: `lat: 36.99387, lng: -122.02153, zoom: 11.95`, `showWaterEdge: false`, `keyPosition: 'auto'`.
-3. **eBird Filtering & Display Layout (`src/ebird.js`, `src/displayRenderer.js`)**:
+3. **eBird Filtering, `me-api` Lifers & Display Layout (`src/ebird.js`, `src/meApi.js`, `src/displayRenderer.js`)**:
+   - Supports `sightingsMode: 'notable'` (`/v2/data/obs/geo/recent/notable`, default) and `'all'` (`/v2/data/obs/geo/recent?cat=species&sort=date`).
    - Always keep `obsValid === false` filtered out (matches original ESP32 behavior).
    - Preserve the two-pass location deduplication:
      - Pass A (`<= 24px` screen-space): strip species from non-hotspots that already appear at nearby hotspots; drop the non-hotspot pin *only* if zero unique species remain.
      - Pass B (`<= 12px` overlapping dots): strip shared species from the secondary overlapping pin (preferring hotspots / richer / more recent pins), preserving unique species.
-   - Multi-bird locations render as one dot + grouped label (`A,C,D / H,I`), avoiding UI boxes, other labels, and other dots.
+   - When >19 species exist, cap plotted map pins/labels (and Auto key avoidance) to the 19 species listed in the Species Key while keeping `+ N more species` in the key footer.
+   - Optional `me-api` life list integration (`ME_API_URL` + `ME_API_TOKEN`, per-profile `showLifers` default `true`): species *not* on Michelle's life list render with crisp 5-point vector stars in the Species Key and white-haloed star markers on the map.
+   - Multi-bird locations render as one dot/star + grouped label (`A,C,D / H,I`), avoiding UI boxes, other labels, and other dots.
    - Text on white UI boxes (species key, scale bar, status bar) uses **A2** dark-ink 2-bit AA (`< 115` → `#000`, `115–185` → `#555`, `185–230` → `#AAA`) with bundled `assets/fonts/NotoSans-{Regular,Bold}.ttf`.
 4. **Frontend UI (`public/`)**:
    - Zero build step (vanilla HTML/CSS/JS + Leaflet CDN).
+   - Framing picker uses a synced DOM `#windowSelector` overlay (directly draggable body + 4 corner resize handles) over a `zoomSnap: 0` Leaflet reference map, plus a full-width fine Zoom row (`0.01`-step slider, `±0.05`/`±0.01` buttons, exact number input).
    - Never add `image-rendering: pixelated` on `.trmnl-screen img` (nearest-neighbor downscaling drops 1px text rows in narrow browser windows).
    - Keep `@media (max-width: 1160px)` *after* `.panel` in `public/styles.css` so `.panel.controls-panel, .panel.preview-panel { display: contents; }` puts `#section-preview` directly under `#section-location`.
    - Bump `?v=N` on `/styles.css` in `public/index.html` when making CSS layout tweaks so browsers pick them up without hard refresh.
@@ -38,4 +42,4 @@ Project-specific guide for coding agents working in `~/Projects/rare-birds-trmnl
 
 ## Commands
 - `npm run dev` — local dev server with `--watch` auto-reload (`http://localhost:3000`)
-- `npm test` — runs `node --test test/*.test.js` (14 tests; always run before finishing edits)
+- `npm test` — runs `node --test test/*.test.js` (18 tests; always run before finishing edits)
