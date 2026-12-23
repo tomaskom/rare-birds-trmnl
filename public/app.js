@@ -6,7 +6,7 @@
   const DEG_TO_RAD = Math.PI / 180;
   const RAD_TO_DEG = 180 / Math.PI;
 
-  let configInfo = { hasServerEbirdKey: false, publicBaseUrl: window.location.origin };
+  let configInfo = { hasServerEbirdKey: false, hasMeApi: false, publicBaseUrl: window.location.origin };
   let profiles = [];
   let activeProfileId = null;
   let clearKeyRequested = false;
@@ -47,9 +47,12 @@
     bedtimeStartInput: document.getElementById('bedtimeStartInput'),
     bedtimeEndInput: document.getElementById('bedtimeEndInput'),
     hotspotInput: document.getElementById('hotspotInput'),
+    showLifersInput: document.getElementById('showLifersInput'),
+    showLifersLabel: document.getElementById('showLifersLabel'),
     ebirdApiKeyInput: document.getElementById('ebirdApiKeyInput'),
     clearKeyBtn: document.getElementById('clearKeyBtn'),
     ebirdKeyBadge: document.getElementById('ebirdKeyBadge'),
+    meApiBadge: document.getElementById('meApiBadge'),
     sampleToggle: document.getElementById('sampleToggle'),
     refreshPreviewBtn: document.getElementById('refreshPreviewBtn'),
     downloadPngBtn: document.getElementById('downloadPngBtn'),
@@ -196,6 +199,7 @@
       back: Number(els.backInput.value) || 7,
       distKm: distKm === '' ? null : Number(distKm),
       sightingsMode: els.sightingsModeInput.value === 'all' ? 'all' : 'notable',
+      showLifers: els.showLifersInput.checked,
       hotspot: els.hotspotInput.checked,
       maxSightings: Number(els.maxSightingsInput.value) || 40,
       timezone: els.timezoneInput.value.trim() || 'America/Los_Angeles',
@@ -227,6 +231,7 @@
     els.distKmInput.value = profile.distKm ?? '';
     els.maxSightingsInput.value = String(profile.maxSightings ?? 40);
     els.sightingsModeInput.value = profile.sightingsMode === 'all' ? 'all' : 'notable';
+    els.showLifersInput.checked = profile.showLifers !== false;
     els.timezoneInput.value = profile.timezone || 'America/Los_Angeles';
     els.refreshRateInput.value = String(profile.refreshRateSec ?? 7200);
     els.bedtimeStartInput.value = profile.bedtimeStart ?? '';
@@ -254,6 +259,31 @@
     }
   }
 
+  function updateMeApiBadge(meta = null) {
+    if (!els.meApiBadge) return;
+    if (!configInfo.hasMeApi) {
+      els.meApiBadge.textContent = 'me-api not set';
+      els.meApiBadge.className = 'badge badge-warn';
+      els.meApiBadge.title = 'Set ME_API_URL & ME_API_TOKEN on the server to match your live life list';
+      return;
+    }
+    if (meta && meta.lifeListActive && meta.lifeListCount !== null && meta.lifeListCount !== undefined) {
+      els.meApiBadge.textContent = `Life list: ${meta.lifeListCount} spp`;
+      els.meApiBadge.className = 'badge badge-ok';
+      els.meApiBadge.title = 'Connected to me-api life list';
+      return;
+    }
+    if (meta && meta.lifeListError) {
+      els.meApiBadge.textContent = 'me-api unreachable';
+      els.meApiBadge.className = 'badge badge-warn';
+      els.meApiBadge.title = meta.lifeListError;
+      return;
+    }
+    els.meApiBadge.textContent = 'me-api configured';
+    els.meApiBadge.className = 'badge badge-ok';
+    els.meApiBadge.title = 'Connected to me-api life list';
+  }
+
   function buildStatelessQueryString(includeSample = false) {
     const s = readFormState();
     const qs = new URLSearchParams({
@@ -272,6 +302,7 @@
       showWaterEdge: s.showWaterEdge ? '1' : '0',
       back: String(s.back),
       sightingsMode: s.sightingsMode,
+      showLifers: s.showLifers ? '1' : '0',
       hotspot: s.hotspot ? '1' : '0',
       maxSightings: String(s.maxSightings),
       tz: s.timezone,
@@ -330,15 +361,22 @@
         els.metaSize.textContent = `${kb} KB ${withinLimit ? '✓' : '⚠ >90 KB'}`;
         els.metaSize.style.color = withinLimit ? '#12703a' : '#b42318';
         els.metaCoverage.textContent = `${meta.groundWidthKm}×${meta.groundHeightKm} km (r=${meta.distKm} km)`;
+        const liferSuffix = meta.liferCount > 0 ? ` · ★ ${meta.liferCount}` : '';
         if (meta.displayedSpeciesCount && meta.displayedSpeciesCount < meta.speciesCount) {
-          els.metaSightings.textContent = `${meta.displayedSpeciesCount}/${meta.speciesCount} species (${meta.plottedSightingCount} plotted)`;
+          els.metaSightings.textContent = `${meta.displayedSpeciesCount}/${meta.speciesCount} species (${meta.plottedSightingCount} plotted)${liferSuffix}`;
         } else {
-          els.metaSightings.textContent = `${meta.speciesCount} species (${meta.sightingCount} pts)`;
+          els.metaSightings.textContent = `${meta.speciesCount} species (${meta.sightingCount} pts)${liferSuffix}`;
         }
         els.metaSource.textContent = meta.source || 'live';
+        updateMeApiBadge(meta);
 
-        if (meta.warning) {
-          els.metaWarning.textContent = meta.warning;
+        const warnings = [];
+        if (meta.warning) warnings.push(meta.warning);
+        if (meta.lifeListError && els.showLifersInput.checked && !els.sampleToggle.checked) {
+          warnings.push(`Life list error: ${meta.lifeListError}`);
+        }
+        if (warnings.length) {
+          els.metaWarning.textContent = warnings.join(' · ');
           els.metaWarning.classList.remove('hidden');
         } else {
           els.metaWarning.classList.add('hidden');
@@ -671,6 +709,7 @@
     els.timezoneInput,
     els.refreshRateInput,
     els.hotspotInput,
+    els.showLifersInput,
     els.sampleToggle,
   ].forEach((input) => {
     const evt = input.type === 'checkbox' || input.tagName === 'SELECT' ? 'change' : 'input';
@@ -714,6 +753,13 @@
     } catch {
       // Fallback to defaults
     }
+
+    if (els.showLifersLabel) {
+      els.showLifersLabel.title = configInfo.hasMeApi
+        ? 'Connected to me-api life list'
+        : 'Set ME_API_URL & ME_API_TOKEN on the server to match your live life list (sample preview still shows stars)';
+    }
+    updateMeApiBadge();
 
     // Default sample toggle ON only when no server eBird key is configured yet
     if (!configInfo.hasServerEbirdKey) {

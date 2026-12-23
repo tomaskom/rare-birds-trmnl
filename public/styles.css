@@ -346,6 +346,13 @@ input[type="range"] {
   gap: 8px;
 }
 
+.badge-group {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
 .badge {
   font-size: 0.74rem;
   font-weight: 600;

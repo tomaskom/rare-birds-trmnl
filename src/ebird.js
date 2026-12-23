@@ -219,26 +219,26 @@ function generateSampleSightings(viewport, sightingsMode = 'notable') {
   const sampleSpecies =
     mode === 'all'
       ? [
-          { comName: "Anna's Hummingbird", fx: 0.34, fy: 0.62 },
-          { comName: 'California Scrub-Jay', fx: 0.56, fy: 0.58 },
-          { comName: 'Acorn Woodpecker', fx: 0.42, fy: 0.48 },
-          { comName: 'Red-shouldered Hawk', fx: 0.62, fy: 0.44 },
-          { comName: 'Great Blue Heron', fx: 0.48, fy: 0.71 },
-          { comName: 'Black Phoebe', fx: 0.25, fy: 0.52 },
-          { comName: 'Chestnut-backed Chickadee', fx: 0.68, fy: 0.66 },
-          { comName: 'House Finch', fx: 0.38, fy: 0.36 },
-          { comName: 'California Scrub-Jay', fx: 0.52, fy: 0.65 },
+          { comName: "Anna's Hummingbird", sciName: 'Calypte anna', speciesCode: 'annhum', fx: 0.34, fy: 0.62, sampleLifer: false },
+          { comName: 'California Scrub-Jay', sciName: 'Aphelocoma californica', speciesCode: 'cowscj1', fx: 0.56, fy: 0.58, sampleLifer: false },
+          { comName: 'Acorn Woodpecker', sciName: 'Melanerpes formicivorus', speciesCode: 'acowoo', fx: 0.42, fy: 0.48, sampleLifer: false },
+          { comName: 'Red-shouldered Hawk', sciName: 'Buteo lineatus', speciesCode: 'reshaw', fx: 0.62, fy: 0.44, sampleLifer: true },
+          { comName: 'Great Blue Heron', sciName: 'Ardea herodias', speciesCode: 'grbher3', fx: 0.48, fy: 0.71, sampleLifer: false },
+          { comName: 'Black Phoebe', sciName: 'Sayornis nigricans', speciesCode: 'blkpho', fx: 0.25, fy: 0.52, sampleLifer: false },
+          { comName: 'Chestnut-backed Chickadee', sciName: 'Poecile rufescens', speciesCode: 'chbchi', fx: 0.68, fy: 0.66, sampleLifer: false },
+          { comName: 'House Finch', sciName: 'Haemorhous mexicanus', speciesCode: 'houfin', fx: 0.38, fy: 0.36, sampleLifer: false },
+          { comName: 'California Scrub-Jay', sciName: 'Aphelocoma californica', speciesCode: 'cowscj1', fx: 0.52, fy: 0.65, sampleLifer: false },
         ]
       : [
-          { comName: 'Black-and-white Warbler', fx: 0.34, fy: 0.62 },
-          { comName: 'Tropical Kingbird', fx: 0.56, fy: 0.58 },
-          { comName: 'Palm Warbler', fx: 0.42, fy: 0.48 },
-          { comName: 'Summer Tanager', fx: 0.62, fy: 0.44 },
-          { comName: 'Tufted Duck', fx: 0.48, fy: 0.71 },
-          { comName: 'Clay-colored Sparrow', fx: 0.25, fy: 0.52 },
-          { comName: 'Northern Waterthrush', fx: 0.68, fy: 0.66 },
-          { comName: 'Orchard Oriole', fx: 0.38, fy: 0.36 },
-          { comName: 'Tropical Kingbird', fx: 0.52, fy: 0.65 },
+          { comName: 'Black-and-white Warbler', sciName: 'Mniotilta varia', speciesCode: 'bawwar', fx: 0.34, fy: 0.62, sampleLifer: true },
+          { comName: 'Tropical Kingbird', sciName: 'Tyrannus melancholicus', speciesCode: 'trokin', fx: 0.56, fy: 0.58, sampleLifer: false },
+          { comName: 'Palm Warbler', sciName: 'Setophaga palmarum', speciesCode: 'palwar', fx: 0.42, fy: 0.48, sampleLifer: false },
+          { comName: 'Summer Tanager', sciName: 'Piranga rubra', speciesCode: 'sumtan', fx: 0.62, fy: 0.44, sampleLifer: false },
+          { comName: 'Tufted Duck', sciName: 'Aythya fuligula', speciesCode: 'tufduc', fx: 0.48, fy: 0.71, sampleLifer: true },
+          { comName: 'Clay-colored Sparrow', sciName: 'Spizella pallida', speciesCode: 'clcspa', fx: 0.25, fy: 0.52, sampleLifer: false },
+          { comName: 'Northern Waterthrush', sciName: 'Parkesia noveboracensis', speciesCode: 'norwat', fx: 0.68, fy: 0.66, sampleLifer: false },
+          { comName: 'Orchard Oriole', sciName: 'Icterus spurius', speciesCode: 'orcori', fx: 0.38, fy: 0.36, sampleLifer: false },
+          { comName: 'Tropical Kingbird', sciName: 'Tyrannus melancholicus', speciesCode: 'trokin', fx: 0.52, fy: 0.65, sampleLifer: false },
         ];
 
   return sampleSpecies.map((s, idx) => {
@@ -246,9 +246,9 @@ function generateSampleSightings(viewport, sightingsMode = 'notable') {
     const my = viewport.yMax - (viewport.yMax - viewport.yMin) * s.fy;
     const ll = mercatorToLatLng(mx, my);
     return {
-      speciesCode: `sample${idx}`,
+      speciesCode: s.speciesCode || `sample${idx}`,
       comName: s.comName,
-      sciName: '',
+      sciName: s.sciName || '',
       locId: `L${idx}`,
       locName: 'Sample Location',
       obsDt: new Date().toISOString().slice(0, 16).replace('T', ' '),
@@ -257,6 +257,7 @@ function generateSampleSightings(viewport, sightingsMode = 'notable') {
       lng: ll.lng,
       x: Math.round(viewport.width * s.fx),
       y: Math.round(viewport.height * s.fy),
+      sampleLifer: Boolean(s.sampleLifer),
     };
   });
 }

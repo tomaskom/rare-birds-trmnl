@@ -6,9 +6,11 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 
+const http = require('http');
 const { computeViewport, latLngToMercator, mercatorToLatLng, latLngToPixel } = require('../src/geo');
 const { encode2BitGrayscalePng, quantize2Bit } = require('../src/png2bit');
 const { buildEbirdRequest, projectAndFilterSightings, generateSampleSightings } = require('../src/ebird');
+const { buildCompactLifeListIndex, clearLifeListCache, fetchMeLifeList } = require('../src/meApi');
 const { renderDisplayPng } = require('../src/displayRenderer');
 const { parseConfigFromQuery, computeSmartRefreshRateSec } = require('../src/renderPipeline');
 const { Store } = require('../src/store');
@@ -229,13 +231,87 @@ describe('eBird filtering & display compositor', () => {
   });
 
   it('parses sightingsMode from query params with sensible subtitle defaults', () => {
-    const allCfg = parseConfigFromQuery({ sightingsMode: 'all' }, {});
+    const allCfg = parseConfigFromQuery({ sightingsMode: 'all', showLifers: '0' }, {});
     assert.equal(allCfg.sightingsMode, 'all');
+    assert.equal(allCfg.showLifers, false);
     assert.equal(allCfg.titleSubtitle, 'Recent Bird Sightings');
 
     const invalidCfg = parseConfigFromQuery({ sightingsMode: 'unknown' }, {});
     assert.equal(invalidCfg.sightingsMode, 'notable');
+    assert.equal(invalidCfg.showLifers, true);
     assert.equal(invalidCfg.titleSubtitle, 'Rare Bird Sightings');
+  });
+
+  it('matches life list species via me-api compact index and renders lifer stars cleanly', async () => {
+    const index = buildCompactLifeListIndex({
+      count: 3,
+      updatedAt: '2026-12-20T00:00:00Z',
+      scientific: ['calypte anna', 'tyrannus melancholicus'],
+      common: ['palm warbler'],
+      ebirdCodes: ['acowoo'],
+    });
+
+    assert.equal(index.match({ speciesCode: 'acowoo', comName: 'Acorn Woodpecker' }), true);
+    assert.equal(index.match({ sciName: 'Calypte anna (subspecies)', comName: "Anna's Hummingbird" }), true);
+    assert.equal(index.match({ comName: 'Palm Warbler (Western)' }), true);
+    assert.equal(index.match({ speciesCode: 'tufduc', sciName: 'Aythya fuligula', comName: 'Tufted Duck' }), false);
+
+    // Verify fetchMeLifeList hits /v1/birding/lifelist?format=compact with Bearer token
+    let seenAuth = null;
+    let seenUrl = null;
+    const mockMe = http.createServer((req, res) => {
+      seenAuth = req.headers.authorization;
+      seenUrl = req.url;
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(
+        JSON.stringify({
+          count: 1,
+          updatedAt: '2026-12-23T00:00:00Z',
+          scientific: ['tyrannus melancholicus'],
+          common: ['tropical kingbird'],
+          ebirdCodes: ['trokin'],
+        })
+      );
+    });
+    await new Promise((r) => mockMe.listen(0, '127.0.0.1', r));
+    try {
+      clearLifeListCache();
+      const port = mockMe.address().port;
+      const fetched = await fetchMeLifeList({
+        baseUrl: `http://127.0.0.1:${port}`,
+        token: 'test-token-123',
+        forceRefresh: true,
+      });
+      assert.equal(seenUrl, '/v1/birding/lifelist?format=compact');
+      assert.equal(seenAuth, 'Bearer test-token-123');
+      assert.equal(fetched.active, true);
+      assert.equal(fetched.match({ comName: 'Tropical Kingbird' }), true);
+      assert.equal(fetched.match({ comName: 'Tufted Duck' }), false);
+    } finally {
+      clearLifeListCache();
+      await new Promise((r) => mockMe.close(r));
+    }
+
+    // Verify display renderer stars lifers on Species Key & map pins
+    const vp = computeViewport({ lat: 36.9803, lng: -122.018, zoom: 12.87 });
+    const baseMapRgba = new Uint8ClampedArray(800 * 480 * 4).fill(255);
+    const sightings = [
+      { comName: 'Tropical Kingbird', x: 300, y: 200, isHotspot: true, isLifer: false },
+      { comName: 'Tufted Duck', x: 420, y: 260, isHotspot: false, isLifer: true },
+    ];
+    const out = renderDisplayPng({
+      baseMapRgba,
+      viewport: vp,
+      sightings,
+      config: { titleCity: 'Santa Cruz', titleSubtitle: 'Rare Bird Sightings' },
+      meta: { source: 'live', back: 7, lifeListActive: true },
+    });
+    assert.equal(out.liferCount, 1);
+    assert.equal(out.birdKey[0].isLifer, false);
+    assert.equal(out.birdKey[1].isLifer, true);
+    assert.equal(out.pngBuffer[24], 2);
+    assert.equal(out.pngBuffer[25], 0);
+    assert.ok(out.byteLength < 90000);
   });
 });
 
@@ -291,6 +367,7 @@ describe('Store & Express API endpoints', () => {
     assert.equal(profiles.length, 1);
     assert.equal(profiles[0].id, 'santa-cruz');
     assert.equal(profiles[0].sightingsMode, 'notable');
+    assert.equal(profiles[0].showLifers, true);
     assert.equal(profiles[0].ebirdApiKey, undefined);
   });
 
@@ -305,21 +382,24 @@ describe('Store & Express API endpoints', () => {
         lng: -121.8947,
         zoom: 12.5,
         sightingsMode: 'all',
+        showLifers: false,
         ebirdApiKey: 'super-secret-key',
       }),
     }).then((r) => r.json());
 
     assert.equal(created.id, 'monterey-bay');
     assert.equal(created.sightingsMode, 'all');
+    assert.equal(created.showLifers, false);
     assert.equal(created.hasCustomEbirdKey, true);
     assert.equal(created.ebirdApiKey, undefined);
 
     const updated = await fetch(`${baseUrl}/api/profiles/monterey-bay`, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ sightingsMode: 'notable' }),
+      body: JSON.stringify({ sightingsMode: 'notable', showLifers: true }),
     }).then((r) => r.json());
     assert.equal(updated.sightingsMode, 'notable');
+    assert.equal(updated.showLifers, true);
 
     const del = await fetch(`${baseUrl}/api/profiles/monterey-bay`, { method: 'DELETE' });
     assert.equal(del.status, 200);

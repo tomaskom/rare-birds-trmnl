@@ -37,8 +37,10 @@ function createApp(store = new Store()) {
   // Server capabilities & base URL for the configurator UI
   app.get('/api/config-info', (req, res) => {
     const key = (process.env.EBIRD_API_KEY || '').trim();
+    const meApiUrl = (process.env.ME_API_URL || '').trim();
     res.json({
       hasServerEbirdKey: Boolean(key && key !== 'your_ebird_api_key_here'),
+      hasMeApi: Boolean(meApiUrl),
       publicBaseUrl: getPublicBaseUrl(req),
       display: { width: 800, height: 480, bitDepth: 2, maxBytes: 90000 },
     });
@@ -247,6 +249,10 @@ function createApp(store = new Store()) {
         displayedSpeciesCount: result.displayedSpeciesCount,
         sightingCount: result.sightingCount,
         plottedSightingCount: result.plottedSightingCount,
+        liferCount: result.liferCount,
+        lifeListActive: result.lifeListActive,
+        lifeListCount: result.lifeListCount,
+        lifeListError: result.lifeListError,
         sightingsMode: result.sightingsMode,
         distKm: result.distKm,
         groundWidthKm: Number(result.viewport.groundWidthKm.toFixed(1)),
@@ -361,6 +367,8 @@ function createApp(store = new Store()) {
         image_url: `${baseUrl}/api/render/${encodeURIComponent(profile.id)}.png?v=${result.contentHash}`,
         species_count: result.speciesCount,
         sighting_count: result.sightingCount,
+        lifer_count: result.liferCount,
+        life_list_active: result.lifeListActive,
         bird_key: result.birdKey,
         updated: result.fetchedAt.toISOString(),
       });

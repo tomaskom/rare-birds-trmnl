@@ -4,6 +4,7 @@ const crypto = require('crypto');
 const { computeViewport, clamp } = require('./geo');
 const { renderBaseMap } = require('./mapRenderer');
 const { fetchSightings } = require('./ebird');
+const { fetchMeLifeList, getLastMeApiError } = require('./meApi');
 const { renderDisplayPng } = require('./displayRenderer');
 
 /**
@@ -33,6 +34,7 @@ function parseConfigFromQuery(query = {}, fallbackProfile = {}) {
     back: clamp(Number(query.back ?? fallbackProfile.back ?? 7) || 7, 1, 30),
     distKm: query.distKm !== undefined && query.distKm !== '' ? Number(query.distKm) : (fallbackProfile.distKm ?? null),
     sightingsMode,
+    showLifers: parseBool(query.showLifers, fallbackProfile.showLifers !== false),
     hotspot: parseBool(query.hotspot, Boolean(fallbackProfile.hotspot)),
     maxSightings: clamp(Number(query.maxSightings ?? fallbackProfile.maxSightings ?? 40) || 40, 1, 60),
     roadDetail: ['minimal', 'standard', 'detailed'].includes(query.roadDetail)
@@ -115,7 +117,8 @@ async function renderForConfig(config) {
     zoom: config.zoom,
   });
 
-  const [baseMap, ebird] = await Promise.all([
+  const showLifers = config.showLifers !== false;
+  const [baseMap, ebird, lifeList] = await Promise.all([
     renderBaseMap(viewport, {
       roadDetail: config.roadDetail,
       showParks: config.showParks,
@@ -127,15 +130,30 @@ async function renderForConfig(config) {
       styleWater: config.styleWater,
     }),
     fetchSightings(viewport, config),
+    showLifers ? fetchMeLifeList() : Promise.resolve(null),
   ]);
+
+  const lifeListActive = Boolean(showLifers && lifeList && lifeList.active);
+  const lifeListCount = lifeListActive ? lifeList.count : null;
+  const lifeListError = showLifers && !lifeListActive ? getLastMeApiError() : null;
+  const annotatedSightings = ebird.sightings.map((s) => {
+    let isLifer = false;
+    if (lifeListActive) {
+      isLifer = !lifeList.match(s);
+    } else if (showLifers && config.sample) {
+      isLifer = Boolean(s.sampleLifer);
+    }
+    return { ...s, isLifer };
+  });
 
   const rendered = renderDisplayPng({
     baseMapRgba: baseMap.rgba,
     viewport,
-    sightings: ebird.sightings,
+    sightings: annotatedSightings,
     config,
     meta: {
       sightingsMode: ebird.sightingsMode,
+      lifeListActive,
       distKm: ebird.distKm,
       back: ebird.back,
       source: ebird.source,
@@ -155,6 +173,9 @@ async function renderForConfig(config) {
     contentHash,
     viewport,
     sightingsMode: ebird.sightingsMode,
+    lifeListActive,
+    lifeListCount,
+    lifeListError,
     distKm: ebird.distKm,
     source: ebird.source,
     warning: ebird.warning,

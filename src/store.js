@@ -16,6 +16,7 @@ const DEFAULT_PROFILE = {
   back: 7,
   distKm: null,
   sightingsMode: 'notable',
+  showLifers: true,
   hotspot: false,
   maxSightings: 40,
   roadDetail: 'standard',
@@ -128,6 +129,7 @@ function sanitizeProfileInput(input, existing = null) {
     back: clamp(Math.round(Number(input.back ?? base.back) || 7), 1, 30),
     distKm,
     sightingsMode: pickStyle(input.sightingsMode, sightingsModes, base.sightingsMode || 'notable'),
+    showLifers: input.showLifers !== undefined ? Boolean(input.showLifers) : base.showLifers !== false,
     hotspot: input.hotspot !== undefined ? Boolean(input.hotspot) : Boolean(base.hotspot),
     maxSightings: clamp(Math.round(Number(input.maxSightings ?? base.maxSightings) || 40), 1, 60),
     roadDetail,
@@ -154,6 +156,7 @@ function toPublicProfile(profile) {
   return {
     ...rest,
     sightingsMode: profile.sightingsMode === 'all' ? 'all' : 'notable',
+    showLifers: profile.showLifers !== false,
     hasCustomEbirdKey: Boolean(ebirdApiKey && ebirdApiKey.trim().length > 0),
   };
 }

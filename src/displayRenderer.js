@@ -37,6 +37,19 @@ function indexToLetter(index) {
   return label;
 }
 
+function drawStarPath(ctx, cx, cy, outerR, innerR) {
+  ctx.beginPath();
+  for (let i = 0; i < 10; i++) {
+    const r = i % 2 === 0 ? outerR : innerR;
+    const angle = -Math.PI / 2 + (i * Math.PI) / 5;
+    const x = cx + Math.cos(angle) * r;
+    const y = cy + Math.sin(angle) * r;
+    if (i === 0) ctx.moveTo(x, y);
+    else ctx.lineTo(x, y);
+  }
+  ctx.closePath();
+}
+
 function rectsOverlap(a, b, pad = 2) {
   return !(
     a.x + a.w + pad <= b.x ||
@@ -176,16 +189,21 @@ function renderDisplayPng({ baseMapRgba, viewport, sightings, config, meta = {} 
   const keyedSightings = [];
 
   for (const s of sightings) {
+    const isLifer = Boolean(s.isLifer);
     let entry = speciesMap.get(s.comName);
     if (!entry) {
       const letter = indexToLetter(birdKey.length);
-      entry = { letter, comName: s.comName, count: 0 };
+      entry = { letter, comName: s.comName, count: 0, isLifer };
       speciesMap.set(s.comName, entry);
       birdKey.push(entry);
+    } else if (isLifer) {
+      entry.isLifer = true;
     }
     entry.count += 1;
-    keyedSightings.push({ ...s, letter: entry.letter });
+    keyedSightings.push({ ...s, letter: entry.letter, isLifer: entry.isLifer });
   }
+
+  const liferCount = birdKey.filter((entry) => entry.isLifer).length;
 
   // Only plot pins/letters for species that fit in the 19-line Species Key so
   // every map label can be looked up on the static e-ink display.
@@ -214,9 +232,12 @@ function renderDisplayPng({ baseMapRgba, viewport, sightings, config, meta = {} 
   const backDays = meta.back || config.back || 7;
   const statusParts = [];
   if (meta.source === 'sample') {
-    statusParts.push('Sample preview');
+    statusParts.push(liferCount > 0 ? `Sample preview • ${liferCount} ${liferCount === 1 ? 'lifer' : 'lifers'}` : 'Sample preview');
   } else {
     statusParts.push(`${birdKey.length} species • ${keyedSightings.length} sightings (${backDays}d)`);
+    if (liferCount > 0) {
+      statusParts.push(`${liferCount} ${liferCount === 1 ? 'lifer' : 'lifers'}`);
+    }
   }
   if (meta.warning && birdKey.length > 0) {
     statusParts.push(meta.warning);
@@ -283,14 +304,17 @@ function renderDisplayPng({ baseMapRgba, viewport, sightings, config, meta = {} 
 
   if (birdKey.length > 0) {
     const letterColWidth = 24;
-    const maxNameWidth = maxKeyWidth - keyPadX * 2 - letterColWidth;
+    const starSlotWidth = 15;
+    const baseMaxNameWidth = maxKeyWidth - keyPadX * 2 - letterColWidth;
 
     let widestRow = 0;
     const formattedRows = displayedEntries.map((entry) => {
+      const maxNameWidth = entry.isLifer ? baseMaxNameWidth - starSlotWidth : baseMaxNameWidth;
       const name = truncateTextToWidth(ctx, entry.comName, maxNameWidth);
-      const rowW = letterColWidth + Math.ceil(ctx.measureText(name).width);
+      const nameW = Math.ceil(ctx.measureText(name).width);
+      const rowW = letterColWidth + nameW + (entry.isLifer ? starSlotWidth : 0);
       if (rowW > widestRow) widestRow = rowW;
-      return { letter: entry.letter, name };
+      return { letter: entry.letter, name, nameW, isLifer: entry.isLifer };
     });
 
     if (hasOverflow) {
@@ -324,6 +348,13 @@ function renderDisplayPng({ baseMapRgba, viewport, sightings, config, meta = {} 
       ctx.fillText(`${row.letter}.`, keyRect.x + keyPadX, y);
       ctx.font = `400 13.5px "${FONT_FAMILY}"`;
       ctx.fillText(row.name, keyRect.x + keyPadX + letterColWidth, y);
+      if (row.isLifer) {
+        const starX = keyRect.x + keyPadX + letterColWidth + row.nameW + 8;
+        const starY = y + 7.5;
+        drawStarPath(ctx, starX, starY, 5.2, 2.3);
+        ctx.fillStyle = '#000000';
+        ctx.fill();
+      }
     });
 
     if (hasOverflow) {
@@ -365,8 +396,11 @@ function renderDisplayPng({ baseMapRgba, viewport, sightings, config, meta = {} 
     const pinKey = `${s.x},${s.y}`;
     let pin = locationPinsMap.get(pinKey);
     if (!pin) {
-      pin = { x: s.x, y: s.y, letters: [], isHotspot: Boolean(s.isHotspot) };
+      pin = { x: s.x, y: s.y, letters: [], isHotspot: Boolean(s.isHotspot), hasLifer: false };
       locationPinsMap.set(pinKey, pin);
+    }
+    if (s.isLifer) {
+      pin.hasLifer = true;
     }
     if (!pin.letters.includes(s.letter)) {
       pin.letters.push(s.letter);
@@ -375,26 +409,42 @@ function renderDisplayPng({ baseMapRgba, viewport, sightings, config, meta = {} 
 
   const placedLabels = [];
   const dotRadius = 4;
+  const starPinOuterR = 6.2;
+  const starPinInnerR = 2.7;
   const dotObstacles = [];
   const visiblePins = [];
 
   for (const pin of locationPinsMap.values()) {
-    const dotBox = { x: pin.x - dotRadius, y: pin.y - dotRadius, w: dotRadius * 2, h: dotRadius * 2 };
+    const pinRadius = pin.hasLifer ? Math.ceil(starPinOuterR) : dotRadius;
+    const dotBox = { x: pin.x - pinRadius, y: pin.y - pinRadius, w: pinRadius * 2, h: pinRadius * 2 };
     const hiddenUnderUi =
       (keyRect && rectsOverlap(dotBox, keyRect, 0)) ||
       obstacles.some((ob) => ob !== keyRect && ob.y < height - 40 && rectsOverlap(dotBox, ob, 0));
 
     if (!hiddenUnderUi) {
-      // Thin white halo ensures black dot pops cleanly over dark-grey roads
-      ctx.beginPath();
-      ctx.arc(pin.x, pin.y, dotRadius + 1.5, 0, Math.PI * 2);
-      ctx.fillStyle = '#FFFFFF';
-      ctx.fill();
+      if (pin.hasLifer) {
+        // Crisp 5-point star marker with white knockout halo for lifer locations
+        ctx.save();
+        ctx.lineJoin = 'round';
+        ctx.lineWidth = 3.2;
+        ctx.strokeStyle = '#FFFFFF';
+        drawStarPath(ctx, pin.x, pin.y, starPinOuterR, starPinInnerR);
+        ctx.stroke();
+        ctx.fillStyle = '#000000';
+        ctx.fill();
+        ctx.restore();
+      } else {
+        // Thin white halo ensures black dot pops cleanly over dark-grey roads
+        ctx.beginPath();
+        ctx.arc(pin.x, pin.y, dotRadius + 1.5, 0, Math.PI * 2);
+        ctx.fillStyle = '#FFFFFF';
+        ctx.fill();
 
-      ctx.beginPath();
-      ctx.arc(pin.x, pin.y, dotRadius, 0, Math.PI * 2);
-      ctx.fillStyle = '#000000';
-      ctx.fill();
+        ctx.beginPath();
+        ctx.arc(pin.x, pin.y, dotRadius, 0, Math.PI * 2);
+        ctx.fillStyle = '#000000';
+        ctx.fill();
+      }
 
       dotObstacles.push(dotBox);
       visiblePins.push(pin);
@@ -427,7 +477,7 @@ function renderDisplayPng({ baseMapRgba, viewport, sightings, config, meta = {} 
 
     const labelW = Math.max(...lines.map((l) => Math.ceil(ctx.measureText(l).width)));
     const labelH = lines.length * lineH;
-    const pad = 7;
+    const pad = pin.hasLifer ? 9 : 7;
 
     const candidates = [
       [pad, -labelH / 2], // right
@@ -528,6 +578,7 @@ function renderDisplayPng({ baseMapRgba, viewport, sightings, config, meta = {} 
     displayedSpeciesCount: displayedEntries.length,
     sightingCount: keyedSightings.length,
     plottedSightingCount: plottedSightings.length,
+    liferCount,
     birdKey,
     keyPositionUsed: chosenKeyCorner,
   };
